@@ -4,17 +4,30 @@ Part of [`prushka-tools`](../README.md) — the shared tooling tree that usually
 
 Local macOS control center for a [Prushka](https://github.com/AlcorBBX) checkout: start/stop web, desktop, mobile, API and stems workers, run tab-source demo tools, stage nested-repo changes, draft commit messages via Cursor `agent` or Claude Code `claude`, run embedded lazygit, and tail logs — without typing the same shell commands every day.
 
-This package is **only the launcher**. It does not contain the Prushka monorepo. Point Settings at a checkout that has:
+This package is **only the launcher**. It works with **workspaces**: any project folder you add. Each workspace is probed on open, and the sidebar shows only what it supports:
 
-- `scripts/registry.json`
-- `scripts/up.sh`, `scripts/down.sh`, `scripts/status.sh`
-- `front/package.json`
+| Section | Appears when the workspace has |
+| --- | --- |
+| Services, Logs | `scripts/registry.json` (or `.launcher/registry.json`) with `up.sh`, `down.sh`, `status.sh` next to it |
+| Tools | registry `tools` |
+| Checks | registry `jobs`, otherwise detected from `Package.swift` (swift build/test), `*.xcodeproj`, `package.json` scripts (pnpm/npm/yarn/bun by lockfile), `go.mod`, `Cargo.toml`, `Makefile`, `.husky/` |
+| Git | a `.git` at the root and/or nested repos up to two levels deep |
+| Audio QA | `front/apps/web/src/features/audio-qa` (Prushka only) |
+
+Switch workspaces from the sidebar header or the **Workspace** menu (⌃⌘1–9, ⇧⌘O add, ⇧⌘R rescan). Services keep running in the background when you switch; in-app tool and check runs are stopped (with a confirm). Each workspace remembers its last section and git repo. Settings → Workspaces can add, scan a parent folder for projects, rename, and remove.
+
+### Registry layout fields (all optional)
+
+- top level: `name`, `defaultUp` (args for **Start default**, e.g. `["dev", "all"]`), `defaultUpSummary`
+- units: `group` (Services heading), `family` (units sharing it form one row with a mode picker; default: same `label`), `chip` (default: id suffix, `web-dev` → `Dev`)
+- jobs: `group`, `family`, `title`, `chip`, `summary`
+- tools: `shortTitle`
 
 ## Requirements
 
 - macOS 14+
 - Swift 6.1+ (Command Line Tools or Xcode)
-- A local Prushka workspace with the scripts above
+- One or more project folders (Prushka, a Swift package, a Node app…)
 - Tools you already use for that workspace (`pnpm`, and optionally `bun`, `go`, Expo, etc.)
 - Optional for the **Git** section: [Cursor CLI](https://cursor.com/install) (`agent`) or [Claude Code](https://claude.com/claude-code) (`claude`, signed in) for commit-message drafts — pick one in **Settings → Commit agent**, and [`lazygit`](https://github.com/jesseduffield/lazygit) (`brew install lazygit`)
 
@@ -38,9 +51,9 @@ From a running app: **Settings → Rebuild & Relaunch** runs the same script, st
 ## Usage
 
 1. Open **Prushka L**.
-2. In **Settings**, choose the Prushka repository root (or use the detected path) and the commit agent (Cursor or Claude Code; optional binary path when it is not on your login PATH; model — empty means `haiku` for Claude Code and `auto` for Cursor). Use **Rebuild & Relaunch** there after editing the launcher sources.
+2. Add workspaces from the sidebar header or **Settings → Workspaces** (on first launch the Prushka checkout around the app is added automatically), and pick the commit agent (Cursor or Claude Code; optional binary path when it is not on your login PATH; model — empty means `haiku` for Claude Code and `auto` for Cursor). Use **Rebuild & Relaunch** there after editing the launcher sources.
 3. **Services** — start/stop units, open local URLs, jump to logs.
-4. **Git** — pick nested repo (`front` / `tools` / `scripts`), stage all or selected paths, generate a scoped Conventional Commit message with the selected agent (`agent -p` or `claude -p`), commit, push (no `--force`), or open **embedded lazygit** (SwiftTerm PTY sheet).
+4. **Git** — pick the root or a nested repo, stage all or selected paths, generate a scoped Conventional Commit message with the selected agent (`agent -p` or `claude -p`), commit, push (no `--force`), or open **embedded lazygit** (SwiftTerm PTY sheet).
 5. **Tools** — tab-source fetch / fill / notes-from-lead with forms.
 6. **Logs** — tail `.run/logs/<unit>.log` for launcher-started processes.
 
