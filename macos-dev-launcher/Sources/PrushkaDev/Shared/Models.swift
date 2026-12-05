@@ -28,13 +28,47 @@ struct UnitStatus: Decodable, Identifiable, Sendable, Equatable {
 
 struct RegistryFile: Decodable, Sendable, Equatable {
     let version: Int
+    /// Optional display name for the workspace.
+    let name: String?
     let units: [RegistryUnit]
+    let jobs: [RegistryJob]
     let tools: [RegistryTool]
+    /// Arguments for `up.sh` behind "Start default" (e.g. `["dev", "all"]`). Hidden when absent.
+    let defaultUp: [String]?
+    /// Caption under the Services session buttons.
+    let defaultUpSummary: String?
 
-    init(version: Int, units: [RegistryUnit], tools: [RegistryTool]) {
+    init(
+        version: Int,
+        name: String? = nil,
+        units: [RegistryUnit],
+        jobs: [RegistryJob] = [],
+        tools: [RegistryTool],
+        defaultUp: [String]? = nil,
+        defaultUpSummary: String? = nil
+    ) {
         self.version = version
+        self.name = name
         self.units = units
+        self.jobs = jobs
         self.tools = tools
+        self.defaultUp = defaultUp
+        self.defaultUpSummary = defaultUpSummary
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version, name, units, jobs, tools, defaultUp, defaultUpSummary
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        units = try container.decodeIfPresent([RegistryUnit].self, forKey: .units) ?? []
+        jobs = try container.decodeIfPresent([RegistryJob].self, forKey: .jobs) ?? []
+        tools = try container.decodeIfPresent([RegistryTool].self, forKey: .tools) ?? []
+        defaultUp = try container.decodeIfPresent([String].self, forKey: .defaultUp)
+        defaultUpSummary = try container.decodeIfPresent(String.self, forKey: .defaultUpSummary)
     }
 }
 
@@ -46,6 +80,84 @@ struct RegistryUnit: Decodable, Identifiable, Sendable, Equatable {
     let port: Int?
     let openUrl: String?
     let healthUrl: String?
+    /// Services section heading (default "Services").
+    let group: String?
+    /// Units with the same family share one row with a mode picker (default: same label).
+    let family: String?
+    /// Mode chip (default: id suffix, `web-dev` → `Dev`).
+    let chip: String?
+
+    init(
+        id: String,
+        label: String,
+        kind: String = "service",
+        cwd: String? = nil,
+        port: Int? = nil,
+        openUrl: String? = nil,
+        healthUrl: String? = nil,
+        group: String? = nil,
+        family: String? = nil,
+        chip: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.cwd = cwd
+        self.port = port
+        self.openUrl = openUrl
+        self.healthUrl = healthUrl
+        self.group = group
+        self.family = family
+        self.chip = chip
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, kind, cwd, port, openUrl, healthUrl, group, family, chip
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? id
+        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "service"
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
+        port = try container.decodeIfPresent(Int.self, forKey: .port)
+        openUrl = try container.decodeIfPresent(String.self, forKey: .openUrl)
+        healthUrl = try container.decodeIfPresent(String.self, forKey: .healthUrl)
+        group = try container.decodeIfPresent(String.self, forKey: .group)
+        family = try container.decodeIfPresent(String.self, forKey: .family)
+        chip = try container.decodeIfPresent(String.self, forKey: .chip)
+    }
+}
+
+/// A one-shot check from the registry (lint, tests, hooks…).
+struct RegistryJob: Decodable, Identifiable, Sendable, Equatable {
+    let id: String
+    let label: String
+    let cwd: String
+    let command: [String]
+    let group: String?
+    let family: String?
+    let title: String?
+    let chip: String?
+    let summary: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, cwd, command, group, family, title, chip, summary
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? id
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd) ?? "."
+        command = try container.decode([String].self, forKey: .command)
+        group = try container.decodeIfPresent(String.self, forKey: .group)
+        family = try container.decodeIfPresent(String.self, forKey: .family)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        chip = try container.decodeIfPresent(String.self, forKey: .chip)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary)
+    }
 }
 
 struct RegistryTool: Decodable, Identifiable, Sendable, Equatable {
@@ -54,14 +166,24 @@ struct RegistryTool: Decodable, Identifiable, Sendable, Equatable {
     let cwd: String
     let command: [String]
     let args: [ToolArg]
+    /// Short tab title in Tools (default: label).
+    let short: String?
 
-    var shortTitle: String {
-        switch id {
-        case "tab-source-fetch": "Fetch"
-        case "tab-source-fill": "Fill"
-        case "demo-notes-from-lead": "Notes"
-        default: label
-        }
+    var shortTitle: String { short ?? label }
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, cwd, command, args
+        case short = "shortTitle"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? id
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd) ?? "."
+        command = try container.decode([String].self, forKey: .command)
+        args = try container.decodeIfPresent([ToolArg].self, forKey: .args) ?? []
+        short = try container.decodeIfPresent(String.self, forKey: .short)
     }
 }
 
@@ -116,52 +238,6 @@ struct ToolArg: Decodable, Identifiable, Sendable, Equatable {
     }
 }
 
-enum ServiceGroup: String, CaseIterable, Identifiable, Sendable {
-    case clients
-    case workers
-    case api
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .clients: "Clients"
-        case .workers: "Workers"
-        case .api: "API"
-        }
-    }
-
-    var unitIDs: [String] {
-        switch self {
-        case .clients: ["web-dev", "web-prod", "desktop-dev", "mobile-dev"]
-        case .workers: ["autogen-stems-dev", "autogen-stems-prod"]
-        case .api: ["api-memory"]
-        }
-    }
-}
-
-enum UnitFace {
-    static func title(for id: String) -> String {
-        switch id {
-        case "web-dev", "web-prod": "Web"
-        case "desktop-dev": "Desktop"
-        case "mobile-dev": "Mobile"
-        case "autogen-stems-dev", "autogen-stems-prod": "Stems"
-        case "api-memory": "API"
-        default: id
-        }
-    }
-
-    static func chip(for id: String) -> String {
-        switch id {
-        case "web-dev", "desktop-dev", "mobile-dev", "autogen-stems-dev": "Dev"
-        case "web-prod", "autogen-stems-prod": "Prod"
-        case "api-memory": "Memory"
-        default: ""
-        }
-    }
-}
-
 enum AppSection: String, CaseIterable, Identifiable, Sendable {
     case services
     case checks
@@ -193,7 +269,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
         case .tools: "Tab source and demo scripts"
         case .logs: "Output from units started here"
         case .audioQa: "Deterministic karaoke pitch scenarios"
-        case .settings: "Checkout path for this launcher"
+        case .settings: "Workspaces, commit agent, and updates"
         }
     }
 

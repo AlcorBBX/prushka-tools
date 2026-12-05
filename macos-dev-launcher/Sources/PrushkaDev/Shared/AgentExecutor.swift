@@ -38,11 +38,11 @@ enum AgentExecutor {
             await model.stopAll(confirmed: true)
             return outcome(model, .object(["ok": .bool(model.actionError == nil)]))
         case .checks:
-            return AgentHTTPResponse.json(200, .object(["jobs": .array(QualityCatalog.jobs.map(checkJSON))]))
+            return AgentHTTPResponse.json(200, .object(["jobs": .array(model.profile.qualityJobs.map(checkJSON))]))
         case .check(let id):
             return checkState(model, id: id)
         case .runCheck(let id):
-            guard let job = QualityCatalog.job(id: id) else {
+            guard let job = model.profile.qualityJob(id: id) else {
                 return AgentHTTPResponse.json(404, .object(["error": .string("Unknown check.")]))
             }
             await model.runQuality(job)
@@ -206,11 +206,15 @@ enum AgentExecutor {
 
     private static func catalog(_ model: LauncherModel) -> JSONValue {
         .object([
-            "sections": .array(["services", "checks", "git", "tools", "logs", "audioQa"].map(JSONValue.string)),
-            "services": .array(Safety.knownUnitIDs.sorted().map(JSONValue.string)),
-            "checks": .array(QualityCatalog.jobs.map { .string($0.id) }),
-            "tools": .array(model.tools.map { .string($0.id) }),
-            "gitRepos": .array(GitCatalog.repos.map { .string($0.id) }),
+            "workspace": .object([
+                "name": .string(model.workspaceName),
+                "path": .string(model.repoRoot),
+            ]),
+            "sections": .array(model.availableSections.filter { $0 != .settings }.map { JSONValue.string($0.rawValue) }),
+            "services": .array(model.profile.unitIDs.map(JSONValue.string)),
+            "checks": .array(model.profile.qualityJobs.map { JSONValue.string($0.id) }),
+            "tools": .array(model.tools.map { JSONValue.string($0.id) }),
+            "gitRepos": .array(model.profile.gitRepos.map { JSONValue.string($0.id) }),
             "audioQaSuites": .array(AudioQaCatalog.suites.map { .string($0.id) }),
             "listening": .bool(true),
         ])
@@ -218,7 +222,7 @@ enum AgentExecutor {
 
     private static func units(_ model: LauncherModel) -> [JSONValue] {
         let source = model.units.isEmpty
-            ? Safety.knownUnitIDs.sorted().map { id in
+            ? model.profile.unitIDs.map { id in
                 UnitStatus(
                     id: id,
                     label: model.label(for: id),
@@ -250,7 +254,7 @@ enum AgentExecutor {
             "id": .string(job.id),
             "title": .string(job.title),
             "summary": .string(job.summary),
-            "group": .string(job.group.rawValue),
+            "group": .string(job.group),
         ])
     }
 

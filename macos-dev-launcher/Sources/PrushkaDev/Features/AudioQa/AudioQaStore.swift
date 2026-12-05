@@ -40,6 +40,22 @@ public final class AudioQaStore {
     private var process: ManagedProcess?
     private var player: AVAudioPlayer?
 
+    /// Drops state that belongs to the previous workspace.
+    public func reset() {
+        process?.terminate()
+        process = nil
+        screen = .dashboard
+        log = ""
+        running = false
+        error = nil
+        report = nil
+        reportURL = nil
+        compare = nil
+        selectedScenario = ""
+        scenarioFiles = []
+        runFiles = []
+    }
+
     func reload(root: URL) {
         scenarioFiles = Self.jsonFiles(under: root.appendingPathComponent("front/apps/web/src/features/audio-qa/scenarios"))
         let custom = root.appendingPathComponent("front/apps/web/.audio-qa/scenarios")

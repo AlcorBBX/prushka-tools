@@ -22,19 +22,35 @@ final class SafetyTests: XCTestCase {
 
     func testScriptAllowlist() throws {
         let root = try XCTUnwrap(RepoRoot.walk(from: URL(fileURLWithPath: #filePath)))
-        XCTAssertNoThrowish(Safety.scriptURL(named: "status.sh", root: root))
-        XCTAssertThrowsErrorish(Safety.scriptURL(named: "evil.sh", root: root))
-        XCTAssertThrowsErrorish(Safety.scriptURL(named: "../up.sh", root: root))
-        XCTAssertThrowsErrorish(Safety.validateScriptArguments(["web-dev", "--bg", ";rm"]))
+        let scripts = root.appendingPathComponent("scripts")
+        XCTAssertNoThrowish(Safety.scriptURL(named: "status.sh", scriptsDir: scripts))
+        XCTAssertThrowsErrorish(Safety.scriptURL(named: "evil.sh", scriptsDir: scripts))
+        XCTAssertThrowsErrorish(Safety.scriptURL(named: "../up.sh", scriptsDir: scripts))
+        let allowed: Set<String> = ["web-dev", "dev", "all"]
+        XCTAssertNoThrowish(Safety.validateScriptArguments(["dev", "all"], allowed: allowed))
+        XCTAssertThrowsErrorish(Safety.validateScriptArguments(["web-dev", "--bg", ";rm"], allowed: allowed))
+        XCTAssertThrowsErrorish(Safety.validateScriptArguments(["api-memory"], allowed: allowed))
     }
 
-    func testRepoRequiresMultipleMarkers() throws {
+    func testWorkspaceIsAnyExistingFolder() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("prushka-safety-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("scripts"), withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: root.appendingPathComponent("scripts/registry.json"))
         XCTAssertThrowsErrorish(Safety.validateRepo(root.path))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        XCTAssertNoThrowish(Safety.validateRepo(root.path))
+        XCTAssertThrowsErrorish(Safety.validateRepo("   "))
+    }
+
+    func testSafeIDs() {
+        XCTAssertTrue(Safety.isSafeID("web-dev"))
+        XCTAssertTrue(Safety.isSafeID("swift-build-release"))
+        XCTAssertFalse(Safety.isSafeID("../x"))
+        XCTAssertFalse(Safety.isSafeID("-rf"))
+        XCTAssertFalse(Safety.isSafeID("a b"))
+        XCTAssertFalse(Safety.isSafeID("a;b"))
+        XCTAssertTrue(Safety.validateUnitID("web-dev", known: ["web-dev"]).isSuccess)
+        XCTAssertFalse(Safety.validateUnitID("web-dev", known: []).isSuccess)
     }
 
     func testLauncherPackageScriptRequiresSources() throws {
@@ -42,19 +58,20 @@ final class SafetyTests: XCTestCase {
             .appendingPathComponent("prushka-rebuild-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        XCTAssertThrowsErrorish(Safety.launcherPackageScript(root: root))
+        XCTAssertThrowsErrorish(Safety.launcherPackageScript(launcherRoot: root))
 
-        let launcher = root
-            .appendingPathComponent("tools")
-            .appendingPathComponent("macos-dev-launcher")
-        let scripts = launcher.appendingPathComponent("Scripts")
+        let scripts = root.appendingPathComponent("Scripts")
         try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
-        try Data("//").write(to: launcher.appendingPathComponent("Package.swift"))
-        try Data("#!/bin/bash\n").write(to: scripts.appendingPathComponent("package-app.sh"))
-        XCTAssertNoThrowish(Safety.launcherPackageScript(root: root))
+        try Data("//".utf8).write(to: root.appendingPathComponent("Package.swift"))
+        try Data("#!/bin/bash\n".utf8).write(to: scripts.appendingPathComponent("package-app.sh"))
+        XCTAssertNoThrowish(Safety.launcherPackageScript(launcherRoot: root))
     }
 
-    private func XCTAssertNoThrowish<T>(_ result: Result<T, Safety.Failure>, file: StaticString = #filePath, line: UInt = #line) {
+    func testLauncherSourcesFoundFromThisFile() {
+        XCTAssertNotNil(LauncherSources.locate(bundleURL: URL(fileURLWithPath: "/nonexistent")))
+    }
+
+    fileprivate func XCTAssertNoThrowish<T>(_ result: Result<T, Safety.Failure>, file: StaticString = #filePath, line: UInt = #line) {
         if case .failure(let error) = result {
             XCTFail("unexpected failure: \(error)", file: file, line: line)
         }
@@ -64,5 +81,12 @@ final class SafetyTests: XCTestCase {
         if case .success = result {
             XCTFail("expected failure", file: file, line: line)
         }
+    }
+}
+
+extension Result {
+    var isSuccess: Bool {
+        if case .success = self { return true }
+        return false
     }
 }

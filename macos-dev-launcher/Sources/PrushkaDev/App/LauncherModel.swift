@@ -7,22 +7,30 @@ import Observation
 public final class LauncherModel {
     public init() {}
 
-    var section: AppSection = .services
-    var repoRoot = ""
-    var detectedRoot = ""
+    var section: AppSection = .services {
+        didSet {
+            guard section != oldValue, let id = workspaces.activeID else { return }
+            workspaces.update(id: id) { $0.section = section.rawValue }
+        }
+    }
+    let workspaces = WorkspaceStore()
+    /// What the active workspace supports (registry, scripts, git, checks…).
+    var profile = WorkspaceProfile.empty(root: URL(fileURLWithPath: "/"))
+    /// Bumped on every workspace switch; async work started before a switch drops its result.
+    public internal(set) var workspaceRevision = 0
+    var isProbing = false
     var units: [UnitStatus] = []
-    var registry: RegistryFile?
     var checkedAt = ""
     var statusError: String?
     var actionError: String?
     var busyIDs: Set<String> = []
-    var selectedToolID = "tab-source-fetch"
+    var selectedToolID = ""
     var agentToolText: [String: String] = [:]
     var agentToolFlags: [String: Bool] = [:]
     var agentToolRevision = 0
     var toolOutput = ""
     var toolOutputTitle = ""
-    var selectedLogID = "web-dev"
+    var selectedLogID = ""
     var logText = ""
     var expandedQualityJobID: String?
     var qualityRuns: [String: QualityRunState] = [:]
@@ -30,7 +38,7 @@ public final class LauncherModel {
     var serviceLogs: [String: ServiceLogState] = [:]
 
     // MARK: Git
-    var selectedGitRepoID = "front"
+    var selectedGitRepoID = ""
     var gitBranch = ""
     var gitUpstream: String?
     var gitAhead = 0
@@ -61,9 +69,13 @@ public final class LauncherModel {
     private var activeProcess: ManagedProcess?
     private var rebuildProcess: ManagedProcess?
 
-    var rootIsValid: Bool {
-        RepoRoot.isRepo(repoRoot)
-    }
+    var activeWorkspace: Workspace? { workspaces.active }
+
+    var workspaceName: String { activeWorkspace?.name ?? "No workspace" }
+
+    var repoRoot: String { activeWorkspace?.path ?? "" }
+
+    var rootIsValid: Bool { validatedRoot != nil }
 
     var validatedRoot: URL? {
         if case .success(let url) = Safety.validateRepo(repoRoot) {
@@ -72,8 +84,17 @@ public final class LauncherModel {
         return nil
     }
 
-    var tools: [RegistryTool] {
-        (registry?.tools ?? []).filter { Safety.knownToolIDs.contains($0.id) }
+    var registry: RegistryFile? { profile.registry }
+
+    var tools: [RegistryTool] { profile.tools }
+
+    /// Sections shown in the sidebar for the active workspace (Settings always).
+    var availableSections: [AppSection] {
+        rootIsValid ? profile.sections : [.settings]
+    }
+
+    func supports(_ section: AppSection) -> Bool {
+        availableSections.contains(section)
     }
 
     var selectedTool: RegistryTool? {
@@ -81,7 +102,7 @@ public final class LauncherModel {
     }
 
     var selectedGitRepo: NestedGitRepo? {
-        GitCatalog.repo(id: selectedGitRepoID) ?? GitCatalog.repos.first
+        profile.gitRepo(id: selectedGitRepoID) ?? profile.gitRepos.first
     }
 
     func gitRepoIsAvailable(_ repo: NestedGitRepo) -> Bool {
@@ -122,12 +143,153 @@ public final class LauncherModel {
     public func bootstrap() async {
         guard !didBoot else { return }
         didBoot = true
-        detectedRoot = RepoRoot.resolve(ignoringSaved: true)
-        repoRoot = RepoRoot.resolve()
+        if workspaces.workspaces.isEmpty, let detected = RepoRoot.detect() {
+            let created = workspaces.add(path: detected.path)
+            workspaces.activate(id: created.id)
+        } else if let id = workspaces.activeID {
+            workspaces.activate(id: id)
+        }
         loginPath = await ProcessRunner.captureLoginPath()
-        await reloadRegistry()
-        await refreshStatus()
+        await loadActiveWorkspace()
         startPolling()
+    }
+
+    // MARK: - Workspaces
+
+    /// Anything a switch would interrupt (tool runs, checks, commit-message drafts).
+    var runningWorkDescription: String? {
+        var parts: [String] = []
+        let tools = busyIDs.filter { $0.hasPrefix("tool:") }.count
+        let checks = qualityRuns.values.filter(\.isRunning).count
+        if tools > 0 { parts.append(tools == 1 ? "a tool" : "\(tools) tools") }
+        if checks > 0 { parts.append(checks == 1 ? "a check" : "\(checks) checks") }
+        if gitGenerating { parts.append("commit message generation") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// Switches the active workspace. Services keep running; in-app jobs are stopped.
+    @discardableResult
+    func switchWorkspace(to id: UUID, confirmed: Bool = false) async -> Bool {
+        guard id != workspaces.activeID, let target = workspaces.workspace(id: id) else { return false }
+        if let running = runningWorkDescription {
+            if !confirmed {
+                let ok = Confirm.ask(
+                    title: "Switch to \(target.name)?",
+                    message: "Stops \(running) running in \(workspaceName). Services keep running in the background.",
+                    confirm: "Stop & Switch",
+                    style: .warning
+                )
+                guard ok else { return false }
+            }
+            cancelInAppWork()
+        }
+        workspaces.activate(id: id)
+        await loadActiveWorkspace()
+        return true
+    }
+
+    /// Adds a folder as a workspace and (optionally) switches to it.
+    @discardableResult
+    func addWorkspace(path: String, activate: Bool = true) async -> Workspace? {
+        switch Safety.validateRepo(path) {
+        case .failure(let error):
+            actionError = error.localizedDescription
+            return nil
+        case .success(let url):
+            let name = WorkspaceProbe.probe(root: url).registry?.name
+            let workspace = workspaces.add(path: url.path, name: name)
+            actionError = nil
+            if activate {
+                if workspaces.activeID == nil || workspaces.activeID == workspace.id {
+                    workspaces.activate(id: workspace.id)
+                    await loadActiveWorkspace()
+                } else {
+                    await switchWorkspace(to: workspace.id)
+                }
+            }
+            return workspace
+        }
+    }
+
+    func removeWorkspace(id: UUID) async {
+        let wasActive = workspaces.activeID == id
+        if wasActive, runningWorkDescription != nil {
+            cancelInAppWork()
+        }
+        workspaces.remove(id: id)
+        if wasActive {
+            if let next = workspaces.activeID {
+                workspaces.activate(id: next)
+            }
+            await loadActiveWorkspace()
+        }
+    }
+
+    func renameWorkspace(id: UUID, to name: String) {
+        workspaces.rename(id: id, to: name)
+    }
+
+    /// Re-reads registry / scripts / git layout for the active workspace.
+    func rescanWorkspace() async {
+        await reloadProfile()
+        await refreshStatus()
+        if supports(.git) {
+            await refreshGitStatus()
+        }
+    }
+
+    func revealWorkspace(_ workspace: Workspace) {
+        NSWorkspace.shared.activateFileViewerSelecting([workspace.url])
+    }
+
+    private func cancelInAppWork() {
+        activeProcess?.terminate()
+        for run in qualityRuns.values where run.isRunning {
+            run.process?.terminate()
+        }
+    }
+
+    private func loadActiveWorkspace() async {
+        workspaceRevision &+= 1
+        resetWorkspaceState()
+        await reloadProfile()
+        let saved = activeWorkspace
+        if let raw = saved?.section, let restored = AppSection(rawValue: raw), supports(restored) {
+            section = restored
+        } else if !supports(section) {
+            section = availableSections.first ?? .settings
+        }
+        if let repoID = saved?.gitRepoID, profile.gitRepo(id: repoID) != nil {
+            selectedGitRepoID = repoID
+        } else {
+            selectedGitRepoID = profile.gitRepos.first?.id ?? ""
+        }
+        await refreshStatus()
+        if section == .git {
+            await refreshGitStatus()
+        }
+    }
+
+    private func resetWorkspaceState() {
+        units = []
+        checkedAt = ""
+        statusError = nil
+        actionError = nil
+        busyIDs = []
+        toolOutput = ""
+        toolOutputTitle = ""
+        agentToolText = [:]
+        agentToolFlags = [:]
+        logText = ""
+        expandedQualityJobID = nil
+        qualityRuns = [:]
+        expandedServiceFamilyID = nil
+        stopServiceLogPolling()
+        serviceLogs = [:]
+        gitSelectedPaths = []
+        commitMessageDraft = ""
+        gitStatusError = nil
+        clearGitSnapshot()
     }
 
     func unit(id: String) -> UnitStatus? {
@@ -138,33 +300,28 @@ public final class LauncherModel {
         unit(id: id)?.label ?? registry?.units.first { $0.id == id }?.label ?? id
     }
 
+    func unitTitle(_ id: String) -> String { profile.unitTitle(id) }
+
+    func unitChip(_ id: String) -> String { profile.unitChip(id) }
+
+    /// Ids the local agent API may address in this workspace.
+    var agentKnownIDs: AgentKnownIDs {
+        AgentKnownIDs(
+            units: Set(profile.unitIDs),
+            checks: Set(profile.qualityJobs.map(\.id)),
+            gitRepos: Set(profile.gitRepos.map(\.id)),
+            tools: Set(profile.tools.map(\.id))
+        )
+    }
+
+    /// Log tabs: units reported by status, else the registry order.
+    var logUnitIDs: [String] {
+        let fromStatus = units.map(\.id).filter { profile.unitIDs.contains($0) }
+        return fromStatus.isEmpty ? profile.unitIDs : fromStatus
+    }
+
     func isBusy(_ id: String) -> Bool {
         busyIDs.contains(id) || busyIDs.contains("bundle")
-    }
-
-    func setRepoRoot(_ path: String) {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch Safety.validateRepo(trimmed) {
-        case .success(let url):
-            UserDefaults.standard.set(url.path, forKey: RepoRoot.defaultsKey)
-            repoRoot = url.path
-            actionError = nil
-            Task { await reloadFromDisk() }
-        case .failure(let error):
-            actionError = error.localizedDescription
-        }
-    }
-
-    func useDetectedRoot() {
-        UserDefaults.standard.removeObject(forKey: RepoRoot.defaultsKey)
-        detectedRoot = RepoRoot.resolve(ignoringSaved: true)
-        if RepoRoot.isRepo(detectedRoot) {
-            repoRoot = detectedRoot
-            actionError = nil
-            Task { await reloadFromDisk() }
-        } else {
-            actionError = Safety.Failure.invalidRepo.localizedDescription
-        }
     }
 
     func refreshStatus() async {
@@ -179,7 +336,7 @@ public final class LauncherModel {
     }
 
     func start(unitID: String) async {
-        switch Safety.validateUnitID(unitID) {
+        switch Safety.validateUnitID(unitID, known: profile.unitIDs) {
         case .failure(let error):
             actionError = error.localizedDescription
         case .success(let id):
@@ -188,14 +345,14 @@ public final class LauncherModel {
     }
 
     func stop(unitID: String, confirmed: Bool = false) async {
-        switch Safety.validateUnitID(unitID) {
+        switch Safety.validateUnitID(unitID, known: profile.unitIDs) {
         case .failure(let error):
             actionError = error.localizedDescription
         case .success(let id):
             if unit(id: id)?.showsExternalBadge == true && !confirmed {
                 let ok = Confirm.ask(
                     title: "Stop external process?",
-                    message: "\(UnitFace.title(for: id)) was not started by Prushka L. Stopping it will terminate whatever is on that port.",
+                    message: "\(unitTitle(id)) was not started by Prushka L. Stopping it will terminate whatever is on that port.",
                     confirm: "Stop",
                     style: .warning
                 )
@@ -206,14 +363,18 @@ public final class LauncherModel {
     }
 
     func startDefault() async {
-        await runScript(name: "up.sh", arguments: ["dev", "all"], busy: "bundle")
+        guard let args = profile.defaultUp else {
+            actionError = "This workspace registry has no defaultUp."
+            return
+        }
+        await runScript(name: "up.sh", arguments: args, busy: "bundle")
     }
 
     func stopAll(confirmed: Bool = false) async {
         if !confirmed {
             let ok = Confirm.ask(
                 title: "Stop all services?",
-                message: "This stops every known Prushka unit, including processes started outside the launcher if they match the usual ports.",
+                message: "This stops every known unit in \(workspaceName), including processes started outside the launcher if they match the usual ports.",
                 confirm: "Stop all",
                 style: .warning
             )
@@ -240,7 +401,7 @@ public final class LauncherModel {
     }
 
     func selectLog(_ id: String) {
-        if case .success = Safety.validateUnitID(id) {
+        if case .success = Safety.validateUnitID(id, known: profile.unitIDs) {
             selectedLogID = id
             reloadLog()
         }
@@ -256,7 +417,7 @@ public final class LauncherModel {
     }
 
     func showService(unitID: String) {
-        guard let family = ServiceCatalog.family(containingUnitID: unitID) else { return }
+        guard let family = profile.serviceFamily(containingUnitID: unitID) else { return }
         if expandedServiceFamilyID != family.id {
             expandedServiceFamilyID = family.id
             startServiceLogPolling()
@@ -265,7 +426,7 @@ public final class LauncherModel {
     }
 
     func showCheck(id: String) {
-        guard let family = QualityCatalog.family(containingJobID: id) else { return }
+        guard let family = profile.qualityFamily(containingJobID: id) else { return }
         expandedQualityJobID = family.id
     }
 
@@ -295,7 +456,7 @@ public final class LauncherModel {
 
     func run(tool: RegistryTool, text: [String: String], flags: [String: Bool]) async {
         guard let root = validatedRoot else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         let busy = "tool:\(tool.id)"
@@ -398,14 +559,14 @@ public final class LauncherModel {
 
     func runQuality(_ job: QualityJob) async {
         guard let root = validatedRoot else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         let busy = "quality:\(job.id)"
         guard !busyIDs.contains(busy) else { return }
 
         let prepared: (command: [String], cwd: URL)
-        switch Safety.validateQualityJob(job, root: root) {
+        switch Safety.validateQualityJob(job, root: root, known: profile.qualityJobs) {
         case .failure(let error):
             actionError = error.localizedDescription
             return
@@ -479,8 +640,11 @@ public final class LauncherModel {
     }
 
     private func prepareGitRepo(_ id: String) -> Bool {
-        guard GitCatalog.repo(id: id) != nil else { return false }
+        guard profile.gitRepo(id: id) != nil else { return false }
         selectedGitRepoID = id
+        if let workspaceID = workspaces.activeID {
+            workspaces.update(id: workspaceID) { $0.gitRepoID = id }
+        }
         gitSelectedPaths = []
         commitMessageDraft = ""
         gitStatusError = nil
@@ -507,7 +671,7 @@ public final class LauncherModel {
     func refreshGitStatus() async {
         guard let root = validatedRoot, let repo = selectedGitRepo else {
             clearGitSnapshot()
-            gitStatusError = "Choose the Prushka checkout in Settings."
+            gitStatusError = Self.noWorkspaceMessage
             return
         }
         guard !gitBusy else { return }
@@ -526,7 +690,7 @@ public final class LauncherModel {
 
     func generateCommitMessage() async {
         guard let root = validatedRoot, let repo = selectedGitRepo else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         guard !gitGenerating else { return }
@@ -565,6 +729,7 @@ public final class LauncherModel {
         }
 
         switch await CommitMessageGenerator.generate(
+            workspaceName: workspaceName,
             repo: repo,
             root: root,
             agent: commitAgent,
@@ -613,7 +778,7 @@ public final class LauncherModel {
 
     func commitWithDraft(confirmed: Bool = false) async {
         guard let root = validatedRoot, let repo = selectedGitRepo else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         let message = commitMessageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -624,7 +789,7 @@ public final class LauncherModel {
         if !confirmed {
             let ok = Confirm.ask(
                 title: "Create commit?",
-                message: "Commits staged changes in \(repo.label)/ with the message in the editor. Git hooks still run.",
+                message: "Commits staged changes in \(repo.displayName) with the message in the editor. Git hooks still run.",
                 confirm: "Commit",
                 style: .informational
             )
@@ -658,13 +823,13 @@ public final class LauncherModel {
 
     func pushGit(confirmed: Bool = false) async {
         guard let root = validatedRoot, let repo = selectedGitRepo else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         if !confirmed {
             let ok = Confirm.ask(
                 title: "Push to remote?",
-                message: "Runs git push for \(repo.label)/ (current branch upstream). No --force.",
+                message: "Runs git push for \(repo.displayName) (current branch upstream). No --force.",
                 confirm: "Push",
                 style: .informational
             )
@@ -691,15 +856,18 @@ public final class LauncherModel {
 
     // MARK: - Self-rebuild
 
+    /// Launcher source tree for Rebuild & Relaunch (not tied to the workspace).
+    var launcherSourcesURL: URL? { LauncherSources.locate() }
+
     func rebuildAndRelaunch() async {
-        guard let root = validatedRoot else {
-            actionError = "Choose the Prushka checkout in Settings."
+        guard let launcherRoot = launcherSourcesURL else {
+            actionError = Safety.Failure.missingLauncherSources.localizedDescription
             return
         }
         guard !isRebuilding else { return }
 
         let prepared: (script: URL, cwd: URL, app: URL)
-        switch Safety.launcherPackageScript(root: root) {
+        switch Safety.launcherPackageScript(launcherRoot: launcherRoot) {
         case .failure(let error):
             actionError = error.localizedDescription
             return
@@ -777,7 +945,7 @@ public final class LauncherModel {
 
     private func mutateGit(_ action: GitRunner.Action) async {
         guard let root = validatedRoot, let repo = selectedGitRepo else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         if case .stage(let paths) = action, paths.isEmpty {
@@ -808,7 +976,10 @@ public final class LauncherModel {
     }
 
     private func refreshGitStatusUnlocked(root: URL, repo: NestedGitRepo) async {
-        switch await GitRunner.run(action: .status, repo: repo, root: root, extraPath: loginPath) {
+        let revision = workspaceRevision
+        let result = await GitRunner.run(action: .status, repo: repo, root: root, extraPath: loginPath)
+        guard revision == workspaceRevision else { return }
+        switch result {
         case .failure(let error):
             clearGitSnapshot()
             gitStatusError = error.localizedDescription
@@ -851,7 +1022,10 @@ public final class LauncherModel {
         snapshot: GitStatusSnapshot
     ) async {
         let action: GitRunner.Action = snapshot.hasUpstream ? .unpushedLog : .localOnlyLog
-        switch await GitRunner.run(action: action, repo: repo, root: root, extraPath: loginPath) {
+        let revision = workspaceRevision
+        let result = await GitRunner.run(action: action, repo: repo, root: root, extraPath: loginPath)
+        guard revision == workspaceRevision else { return }
+        switch result {
         case .failure:
             gitUnpushedCommits = []
         case .success(let output):
@@ -876,56 +1050,65 @@ public final class LauncherModel {
         }
     }
 
-    private func reloadFromDisk() async {
-        await reloadRegistry()
-        await refreshStatus()
-    }
-
-    private func reloadRegistry() async {
+    private func reloadProfile() async {
         guard let root = validatedRoot else {
-            registry = nil
+            profile = .empty(root: URL(fileURLWithPath: repoRoot.isEmpty ? "/" : repoRoot))
             return
         }
-        let url = root.appendingPathComponent("scripts/registry.json")
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(RegistryFile.self, from: data)
-        else {
-            registry = nil
-            return
+        let revision = workspaceRevision
+        isProbing = true
+        let probed = await Task.detached(priority: .userInitiated) {
+            WorkspaceProbe.probe(root: root)
+        }.value
+        guard revision == workspaceRevision else { return }
+        isProbing = false
+        profile = probed
+        if !probed.tools.contains(where: { $0.id == selectedToolID }) {
+            selectedToolID = probed.tools.first?.id ?? ""
         }
-        // Drop unknown tools/units from a tampered registry.
-        let safeTools = decoded.tools.filter { Safety.knownToolIDs.contains($0.id) }
-        let safeUnits = decoded.units.filter { Safety.knownUnitIDs.contains($0.id) }
-        registry = RegistryFile(version: decoded.version, units: safeUnits, tools: safeTools)
-        if !safeTools.contains(where: { $0.id == selectedToolID }) {
-            selectedToolID = safeTools.first?.id ?? selectedToolID
+        if !probed.unitIDs.contains(selectedLogID) {
+            selectedLogID = probed.unitIDs.first ?? ""
+        }
+        if probed.gitRepo(id: selectedGitRepoID) == nil {
+            selectedGitRepoID = probed.gitRepos.first?.id ?? ""
+        }
+        if !supports(section) {
+            section = availableSections.first ?? .settings
         }
     }
 
     private func loadStatus() async {
         guard let root = validatedRoot else {
-            statusError = "Repository not found. Choose it in Settings."
+            statusError = activeWorkspace == nil ? nil : Safety.Failure.invalidRepo.localizedDescription
             units = []
             reloadLog()
             return
         }
-        switch Safety.scriptURL(named: "status.sh", root: root) {
+        guard profile.hasServices, let scriptsDir = profile.scriptsDir else {
+            statusError = nil
+            units = []
+            return
+        }
+        switch Safety.scriptURL(named: "status.sh", scriptsDir: scriptsDir) {
         case .failure(let error):
             statusError = error.localizedDescription
             reloadLog()
         case .success(let script):
+            let revision = workspaceRevision
             let output = await ProcessRunner.run(
                 arguments: ["/bin/bash", script.path, "--json"],
                 cwd: root,
                 extraPath: loginPath
             )
+            guard revision == workspaceRevision else { return }
             guard output.code == 0, let document = Self.decodeStatus(output.stdout) else {
                 statusError = Self.clip(output.combined, fallback: "status.sh failed (\(output.code))")
                 reloadLog()
                 return
             }
             statusError = nil
-            units = document.units.filter { Safety.knownUnitIDs.contains($0.id) }
+            let known = Set(profile.unitIDs)
+            units = document.units.filter { known.contains($0.id) }
             checkedAt = document.checkedAt
             reloadLog()
             for unit in units where unit.isRunning {
@@ -939,13 +1122,17 @@ public final class LauncherModel {
 
     private func runScript(name: String, arguments: [String], busy: String) async {
         guard let root = validatedRoot else {
-            actionError = "Choose the Prushka checkout in Settings."
+            actionError = Self.noWorkspaceMessage
             return
         }
         guard !busyIDs.contains(busy) else { return }
 
+        guard let scriptsDir = profile.scriptsDir else {
+            actionError = "\(workspaceName) has no up.sh / down.sh / status.sh next to its registry."
+            return
+        }
         let scriptURL: URL
-        switch Safety.scriptURL(named: name, root: root) {
+        switch Safety.scriptURL(named: name, scriptsDir: scriptsDir) {
         case .failure(let error):
             actionError = error.localizedDescription
             return
@@ -954,7 +1141,8 @@ public final class LauncherModel {
         }
 
         let safeArgs: [String]
-        switch Safety.validateScriptArguments(arguments) {
+        let allowed = Set(profile.unitIDs).union(profile.defaultUp ?? [])
+        switch Safety.validateScriptArguments(arguments, allowed: allowed) {
         case .failure(let error):
             actionError = error.localizedDescription
             return
@@ -977,7 +1165,7 @@ public final class LauncherModel {
     }
 
     private func reloadLog() {
-        guard let root = validatedRoot else {
+        guard let root = validatedRoot, profile.unitIDs.contains(selectedLogID) else {
             logText = ""
             return
         }
@@ -1021,12 +1209,14 @@ public final class LauncherModel {
 
     private func refreshExpandedServiceLogs() {
         guard let familyID = expandedServiceFamilyID,
-              let family = ServiceCatalog.families.first(where: { $0.id == familyID })
+              let family = profile.serviceFamilies.first(where: { $0.id == familyID })
         else { return }
         for variant in family.variants {
             refreshServiceLog(unitID: variant.id)
         }
     }
+
+    static let noWorkspaceMessage = "Choose a workspace folder (workspace menu or Settings)."
 
     private static func clip(_ text: String, fallback: String) -> String {
         let cleaned = text.replacingOccurrences(

@@ -83,6 +83,12 @@ public final class AgentCoordinator {
 
     public init() {}
 
+    /// Re-points the endpoint file at the active workspace after a switch.
+    public func rebind(model: LauncherModel, audio: AudioQaStore) async {
+        stop()
+        await start(model: model, audio: audio)
+    }
+
     public func start(model: LauncherModel, audio: AudioQaStore) async {
         guard server == nil, model.rootIsValid else { return }
         self.model = model
@@ -138,7 +144,7 @@ public final class AgentCoordinator {
         guard let model, let audio else {
             return AgentHTTPResponse.json(500, .object(["error": .string("stopped")]))
         }
-        switch AgentRouter.route(request, token: token) {
+        switch AgentRouter.route(request, token: token, known: model.agentKnownIDs) {
         case .unauthorized:
             return AgentHTTPResponse.json(401, .object(["error": .string("unauthorized")]))
         case .notFound:
@@ -168,6 +174,11 @@ public final class AgentCoordinator {
                 return AgentHTTPResponse(status: 200, body: job.data())
             default:
                 break
+            }
+            if let needed = command.requiredSection, !model.supports(needed) {
+                return AgentHTTPResponse.json(404, .object([
+                    "error": .string("\(needed.title) is not available in workspace \(model.workspaceName)."),
+                ]))
             }
             beginControl(held: sessionHeld)
             follow(command)

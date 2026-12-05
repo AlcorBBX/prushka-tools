@@ -74,6 +74,8 @@ final class GitTests: XCTestCase {
         let fake = NestedGitRepo(id: "evil", label: "evil", relativePath: "evil")
         let root = URL(fileURLWithPath: "/tmp")
         XCTAssertThrowsErrorish(Safety.gitRepoURL(repo: fake, root: root))
+        let escape = NestedGitRepo(id: "x", label: "x", relativePath: "../etc")
+        XCTAssertThrowsErrorish(Safety.gitRepoURL(repo: escape, root: root))
     }
 
     func testGitRepoRequiresDotGit() throws {
@@ -82,7 +84,7 @@ final class GitTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let front = root.appendingPathComponent("front", isDirectory: true)
         try FileManager.default.createDirectory(at: front, withIntermediateDirectories: true)
-        let repo = try XCTUnwrap(GitCatalog.repo(id: "front"))
+        let repo = NestedGitRepo(id: "front", label: "front", relativePath: "front")
         XCTAssertThrowsErrorish(Safety.gitRepoURL(repo: repo, root: root))
 
         try FileManager.default.createDirectory(

@@ -17,7 +17,14 @@ struct PrushkaDevApp: App {
                     await model.bootstrap()
                     await agent.start(model: model, audio: audio)
                 }
+                .onChange(of: model.workspaceRevision) { _, _ in
+                    audio.reset()
+                    Task { await agent.rebind(model: model, audio: audio) }
+                }
                 .frame(minWidth: 520, minHeight: 540)
+        }
+        .commands {
+            WorkspaceCommands(model: model)
         }
         .defaultSize(width: 1040, height: 740)
         .windowResizability(.contentMinSize)

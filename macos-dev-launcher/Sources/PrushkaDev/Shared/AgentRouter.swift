@@ -58,6 +58,28 @@ enum AgentCommand: Equatable, Sendable {
         }
     }
 
+    /// Section this command needs; refused when the active workspace lacks it.
+    var requiredSection: AppSection? {
+        switch self {
+        case .services, .serviceLog, .startUnit, .stopUnit, .startDefault, .stopAll:
+            return .services
+        case .checks, .check, .runCheck, .cancelCheck:
+            return .checks
+        case .gitStatus, .refreshGit, .selectGitRepo, .stageGit, .unstageGit,
+             .setCommitMessage, .generateCommitMessage, .commit, .push:
+            return .git
+        case .tools, .toolOutput, .runTool, .cancelTool:
+            return .tools
+        case .logs, .log:
+            return .logs
+        case .audioScenarios, .audioRuns, .audioLatest, .audioRunFile, .audioRun,
+             .audioSynthesize, .audioSaveRegression, .audioCancel:
+            return .audioQa
+        case .catalog, .control, .job, .jobs:
+            return nil
+        }
+    }
+
     var kind: String {
         switch self {
         case .startUnit(let id): "service.start.\(id)"
@@ -81,16 +103,26 @@ enum AgentCommand: Equatable, Sendable {
     }
 }
 
+/// Ids the active workspace exposes; the router refuses anything else.
+struct AgentKnownIDs: Sendable, Equatable {
+    var units: Set<String> = []
+    var checks: Set<String> = []
+    var gitRepos: Set<String> = []
+    var tools: Set<String> = []
+
+    static let none = AgentKnownIDs()
+}
+
 enum AgentRouter {
     private static let blocked: Set<String> = ["settings", "shell", "rebuild", "repo-root"]
 
-    static func route(_ request: AgentRequest, token: String) -> AgentDecision {
+    static func route(_ request: AgentRequest, token: String, known: AgentKnownIDs = .none) -> AgentDecision {
         guard authorize(request, token: token) else { return .unauthorized }
         if request.path.contains("..") { return .notFound }
         let parts = request.path.split(separator: "/").map(String.init).filter { !$0.isEmpty }
         if parts.contains(where: { blocked.contains($0) }) { return .notFound }
         guard parts.first == "v1" else { return .notFound }
-        return dispatch(method: request.method, parts: Array(parts.dropFirst()), request: request)
+        return dispatch(method: request.method, parts: Array(parts.dropFirst()), request: request, known: known)
     }
 
     private static func authorize(_ request: AgentRequest, token: String) -> Bool {
@@ -101,41 +133,46 @@ enum AgentRouter {
         return zip(expected, actual).allSatisfy(==)
     }
 
-    private static func dispatch(method: String, parts: [String], request: AgentRequest) -> AgentDecision {
+    private static func dispatch(
+        method: String,
+        parts: [String],
+        request: AgentRequest,
+        known: AgentKnownIDs
+    ) -> AgentDecision {
         if method == "GET" && parts == ["catalog"] { return .command(.catalog) }
         if method == "GET" && parts == ["services"] { return .command(.services) }
         if method == "POST" && parts == ["services", "start-default"] { return .command(.startDefault) }
         if method == "POST" && parts == ["services", "stop-all"] { return confirmed(request) { .stopAll } }
         if method == "GET", parts.count == 3, parts[0] == "services", parts[2] == "log" {
             let id = parts[1]
-            return knownUnit(id) { .serviceLog(id: id) }
+            return knownUnit(id, known) { .serviceLog(id: id) }
         }
         if method == "POST", parts.count == 3, parts[0] == "services", parts[2] == "start" {
             let id = parts[1]
-            return knownUnit(id) { .startUnit(id: id) }
+            return knownUnit(id, known) { .startUnit(id: id) }
         }
         if method == "POST", parts.count == 3, parts[0] == "services", parts[2] == "stop" {
             let id = parts[1]
-            return knownUnit(id) {
+            return knownUnit(id, known) {
                 .stopUnit(id: id, confirmed: flag(request, name: "confirmed") == true)
             }
         }
         if method == "GET" && parts == ["checks"] { return .command(.checks) }
         if method == "GET", parts.count == 2, parts[0] == "checks" {
             let id = parts[1]
-            return knownCheck(id) { .check(id: id) }
+            return knownCheck(id, known) { .check(id: id) }
         }
         if method == "POST", parts.count == 3, parts[0] == "checks", parts[2] == "run" {
             let id = parts[1]
-            return knownCheck(id) { .runCheck(id: id) }
+            return knownCheck(id, known) { .runCheck(id: id) }
         }
         if method == "POST", parts.count == 3, parts[0] == "checks", parts[2] == "cancel" {
             let id = parts[1]
-            return knownCheck(id) { .cancelCheck(id: id) }
+            return knownCheck(id, known) { .cancelCheck(id: id) }
         }
         if method == "GET" && parts == ["git"] { return .command(.gitStatus) }
         if method == "POST" && parts == ["git", "refresh"] { return .command(.refreshGit) }
-        if method == "POST" && parts == ["git", "select"] { return gitSelect(request) }
+        if method == "POST" && parts == ["git", "select"] { return gitSelect(request, known) }
         if method == "POST" && parts == ["git", "stage"] {
             return gitPaths(request) { .stageGit(all: $0, paths: $1) }
         }
@@ -152,12 +189,12 @@ enum AgentRouter {
         if method == "GET" && parts == ["tools", "output"] { return .command(.toolOutput) }
         if method == "POST" && parts == ["tools", "cancel"] { return .command(.cancelTool) }
         if method == "POST", parts.count == 3, parts[0] == "tools", parts[2] == "run" {
-            return toolRun(id: parts[1], request: request)
+            return toolRun(id: parts[1], request: request, known: known)
         }
         if method == "GET" && parts == ["logs"] { return .command(.logs) }
         if method == "GET", parts.count == 2, parts[0] == "logs" {
             let id = parts[1]
-            return knownUnit(id) { .log(id: id) }
+            return knownUnit(id, known) { .log(id: id) }
         }
         if method == "GET" && parts == ["audio-qa", "scenarios"] { return .command(.audioScenarios) }
         if method == "GET" && parts == ["audio-qa", "runs"] { return .command(.audioRuns) }
@@ -189,12 +226,12 @@ enum AgentRouter {
         return .command(.control(active: active))
     }
 
-    private static func knownUnit(_ id: String, _ command: () -> AgentCommand) -> AgentDecision {
-        Safety.knownUnitIDs.contains(id) ? .command(command()) : .notFound
+    private static func knownUnit(_ id: String, _ known: AgentKnownIDs, _ command: () -> AgentCommand) -> AgentDecision {
+        known.units.contains(id) ? .command(command()) : .notFound
     }
 
-    private static func knownCheck(_ id: String, _ command: () -> AgentCommand) -> AgentDecision {
-        QualityCatalog.job(id: id) == nil ? .notFound : .command(command())
+    private static func knownCheck(_ id: String, _ known: AgentKnownIDs, _ command: () -> AgentCommand) -> AgentDecision {
+        known.checks.contains(id) ? .command(command()) : .notFound
     }
 
     private static func confirmed(_ request: AgentRequest, _ command: () -> AgentCommand) -> AgentDecision {
@@ -204,9 +241,9 @@ enum AgentRouter {
         return .command(command())
     }
 
-    private static func gitSelect(_ request: AgentRequest) -> AgentDecision {
+    private static func gitSelect(_ request: AgentRequest, _ known: AgentKnownIDs) -> AgentDecision {
         guard let body = object(request) else { return .badRequest("JSON object required") }
-        guard let id = body["id"] as? String, GitCatalog.repo(id: id) != nil else {
+        guard let id = body["id"] as? String, known.gitRepos.contains(id) else {
             return .notFound
         }
         return .command(.selectGitRepo(id: id))
@@ -234,8 +271,8 @@ enum AgentRouter {
         return .command(.setCommitMessage(message))
     }
 
-    private static func toolRun(id: String, request: AgentRequest) -> AgentDecision {
-        guard Safety.knownToolIDs.contains(id) else { return .notFound }
+    private static func toolRun(id: String, request: AgentRequest, known: AgentKnownIDs) -> AgentDecision {
+        guard known.tools.contains(id) else { return .notFound }
         guard let body = object(request) else { return .badRequest("JSON object required") }
         let text = stringMap(body["text"]) ?? [:]
         let flags = boolMap(body["flags"]) ?? [:]

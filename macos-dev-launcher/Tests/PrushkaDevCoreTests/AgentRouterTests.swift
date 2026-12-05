@@ -66,6 +66,26 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(decision, .notFound)
     }
 
+    func testWorkspaceKnownIDsGateRoutes() {
+        let token = "secret"
+        let known = AgentKnownIDs(units: ["app-dev"], checks: ["swift-test"], gitRepos: ["."], tools: [])
+        XCTAssertEqual(
+            AgentRouter.route(request(method: "POST", path: "/v1/services/app-dev/start", token: token), token: token, known: known),
+            .command(.startUnit(id: "app-dev"))
+        )
+        XCTAssertEqual(
+            AgentRouter.route(request(method: "POST", path: "/v1/checks/swift-test/run", token: token), token: token, known: known),
+            .command(.runCheck(id: "swift-test"))
+        )
+        XCTAssertEqual(
+            AgentRouter.route(request(method: "POST", path: "/v1/services/web-dev/start", token: token), token: token, known: known),
+            .notFound
+        )
+        XCTAssertEqual(AgentCommand.runCheck(id: "x").requiredSection, .checks)
+        XCTAssertEqual(AgentCommand.audioCancel.requiredSection, .audioQa)
+        XCTAssertNil(AgentCommand.catalog.requiredSection)
+    }
+
     func testDigestKeepsFailuresAndDropsTheSeries() throws {
         let report = AudioQaRunFile(
             bySuite: ["music-interference": AudioQaSuiteFile(failed: 1, medianAbsCents: 0, passed: 0)],

@@ -16,7 +16,7 @@ struct GitView: View {
             }
             if !model.rootIsValid {
                 GroupedCard {
-                    Text("Point Settings at the Prushka checkout. Git works on nested repos front/, tools/, and scripts/.")
+                    Text("Pick a workspace folder in the workspace menu or Settings. Git finds the root repo and nested repos.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(14)
@@ -64,13 +64,15 @@ struct GitView: View {
             SectionLabel("Repository")
             GroupedCard {
                 HStack(spacing: 8) {
-                    ForEach(GitCatalog.repos) { repo in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                    ForEach(model.profile.gitRepos) { repo in
                         let available = model.gitRepoIsAvailable(repo)
                         let selected = model.selectedGitRepoID == repo.id
                         Button {
                             model.selectGitRepo(repo.id)
                         } label: {
-                            Text(repo.label)
+                            Text(repo.isRoot ? "\(repo.label) (root)" : repo.label)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(selected ? .white : (available ? .primary : .secondary))
                                 .padding(.horizontal, 14)
@@ -88,7 +90,10 @@ struct GitView: View {
                         .disabled(!available)
                         .opacity(available ? 1 : 0.45)
                         .agentTarget("git-repo-\(repo.id)")
-                        .help(available ? repo.relativePath : "No .git under \(repo.relativePath)/")
+                        .help(available ? repo.displayName : "No .git under \(repo.displayName)")
+                    }
+                    }
+                    .padding(.vertical, 2)
                     }
                     Spacer(minLength: 0)
                     if model.gitBusy {

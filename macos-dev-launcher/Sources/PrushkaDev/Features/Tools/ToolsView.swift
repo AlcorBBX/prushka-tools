@@ -294,7 +294,7 @@ private enum ToolCopy {
             ScreenCopy(
                 kicker: "Tool",
                 summary: "Runs a repository script.",
-                footnote: "Uses the checkout path from Settings."
+                footnote: "Runs from the active workspace."
             )
         }
     }

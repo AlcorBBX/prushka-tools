@@ -11,14 +11,20 @@ struct ChecksView: View {
             }
             if !model.rootIsValid {
                 GroupedCard {
-                    Text("Point Settings at the Prushka checkout. Checks run pnpm scripts from front/.")
+                    Text("Pick a workspace folder in the workspace menu or Settings.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(14)
                 }
             } else {
-                ForEach(QualityGroup.allCases) { group in
-                    let families = QualityCatalog.families(in: group)
+                if model.profile.checksSource == .detected {
+                    Text("Detected from \(model.profile.stacks.joined(separator: ", ")) at the workspace root. Add `jobs` to a registry to customise.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+                ForEach(model.profile.qualityGroups) { group in
+                    let families = group.families
                     if !families.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionLabel(group.title)

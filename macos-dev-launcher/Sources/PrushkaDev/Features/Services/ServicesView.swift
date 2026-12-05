@@ -15,8 +15,8 @@ struct ServicesView: View {
             if !model.rootIsValid {
                 missingRoot
             } else {
-                ForEach(ServiceGroup.allCases) { group in
-                    let families = ServiceCatalog.families(in: group)
+                ForEach(model.profile.serviceGroups) { group in
+                    let families = group.families
                     if !families.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionLabel(group.title)
@@ -41,7 +41,7 @@ struct ServicesView: View {
             SectionLabel("Repository")
             GroupedCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Point Settings at the Prushka checkout. Status and start buttons use that folder.")
+                    Text("Pick a workspace folder in the workspace menu or Settings. Status and start buttons use that folder.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 14)
@@ -63,6 +63,7 @@ struct ServicesView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel("Session")
             HStack(alignment: .center, spacing: 10) {
+                if model.profile.defaultUp != nil {
                 Button {
                     Task { await model.startDefault() }
                 } label: {
@@ -79,6 +80,7 @@ struct ServicesView: View {
                 .buttonStyle(PressStyle())
                 .disabled(model.isBusy("bundle"))
                 .agentTarget("services-start-default")
+                }
 
                 Button {
                     Task { await model.stopAll() }
@@ -112,11 +114,20 @@ struct ServicesView: View {
             }
             .padding(.horizontal, 4)
 
-            Text("Default starts web and stems (dev). Prod builds first, then serves. Click a row for live logs.")
+            Text(sessionCaption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
         }
+    }
+}
+
+extension ServicesView {
+    fileprivate var sessionCaption: String {
+        if let summary = model.registry?.defaultUpSummary, !summary.isEmpty {
+            return summary + " Click a row for live logs."
+        }
+        return "Click a row for live logs."
     }
 }
 

@@ -3,13 +3,7 @@ import SwiftUI
 struct LogsView: View {
     @Environment(LauncherModel.self) private var model
 
-    private var unitIDs: [String] {
-        let fromStatus = model.units.map(\.id)
-        if !fromStatus.isEmpty {
-            return fromStatus
-        }
-        return ServiceGroup.allCases.flatMap(\.unitIDs)
-    }
+    private var unitIDs: [String] { model.logUnitIDs }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -22,9 +16,9 @@ struct LogsView: View {
                                 model.selectLog(id)
                             } label: {
                                 HStack(spacing: 6) {
-                                    Text(UnitFace.title(for: id))
-                                    if !UnitFace.chip(for: id).isEmpty {
-                                        Text(UnitFace.chip(for: id))
+                                    Text(model.unitTitle(id))
+                                    if !model.unitChip(id).isEmpty {
+                                        Text(model.unitChip(id))
                                             .font(.system(size: 10, weight: .semibold))
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)
@@ -81,7 +75,7 @@ struct LogsView: View {
 
     private var bodyText: String {
         if model.logText.isEmpty {
-            return "No log yet for \(UnitFace.title(for: model.selectedLogID))."
+            return "No log yet for \(model.unitTitle(model.selectedLogID))."
         }
         return model.logText
     }

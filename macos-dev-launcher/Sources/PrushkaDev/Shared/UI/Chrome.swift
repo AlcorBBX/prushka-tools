@@ -262,7 +262,9 @@ struct SidebarColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(AppSection.allCases) { section in
+            WorkspaceSwitcher(showsLabels: showsLabels)
+                .padding(.bottom, 6)
+            ForEach(model.availableSections) { section in
                 Button {
                     select(section)
                 } label: {
@@ -363,7 +365,9 @@ struct SectionChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(AppSection.allCases) { section in
+                WorkspaceSwitcher(showsLabels: true)
+                    .frame(maxWidth: 260)
+                ForEach(model.availableSections) { section in
                     Button {
                         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) {
                             model.section = section

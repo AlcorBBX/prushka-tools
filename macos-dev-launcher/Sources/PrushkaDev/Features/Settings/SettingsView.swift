@@ -4,7 +4,6 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(LauncherModel.self) private var model
     @Environment(\.colorScheme) private var scheme
-    @State private var pathDraft = ""
     @State private var agentPathDraft = ""
     @State private var agentModelDraft = ""
 
@@ -14,40 +13,7 @@ struct SettingsView: View {
                 ErrorBanner(message: actionError)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel("Checkout")
-                GroupedCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        TextField("Repository path", text: $pathDraft)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 14, design: .monospaced))
-                            .padding(8)
-                            .background {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(LauncherTheme.field(scheme))
-                            }
-                            .onSubmit { model.setRepoRoot(pathDraft) }
-
-                        HStack(spacing: 10) {
-                            Button("Save") { model.setRepoRoot(pathDraft) }
-                                .buttonStyle(PressStyle())
-                            Button("Choose…") { chooseFolder() }
-                                .buttonStyle(PressStyle())
-                            Button("Use detected") { model.useDetectedRoot() }
-                                .buttonStyle(PressStyle())
-                            Spacer(minLength: 0)
-                            Text(model.rootIsValid ? "Registry found" : "Registry missing")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(model.rootIsValid ? Color.green : Color.orange)
-                        }
-                    }
-                    .padding(14)
-                }
-                Text(detectedCaption)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-            }
+            WorkspacesSettings()
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel("Launcher")
@@ -58,7 +24,7 @@ struct SettingsView: View {
                     CardDivider()
                     row("Sandbox", value: "Off")
                 }
-                Text("Services, tools, and logs all read this checkout. Changing it does not move the app.")
+                Text("Every section reads the active workspace. Switching keeps services running in the background.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
@@ -69,16 +35,12 @@ struct SettingsView: View {
             rebuildSection
         }
         .onAppear {
-            pathDraft = model.repoRoot
             agentPathDraft = model.commitAgent.customPath
             agentModelDraft = model.commitAgent.model
         }
         .onChange(of: model.commitAgent) { _, newValue in
             agentPathDraft = newValue.customPath
             agentModelDraft = newValue.model
-        }
-        .onChange(of: model.repoRoot) { _, newValue in
-            pathDraft = newValue
         }
     }
 
@@ -186,7 +148,7 @@ struct SettingsView: View {
             SectionLabel("Update")
             GroupedCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Rebuild this app from tools/macos-dev-launcher (debug), then open a new instance and quit this one.")
+                    Text(rebuildCaption)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -213,7 +175,7 @@ struct SettingsView: View {
                                     .background(Capsule(style: .continuous).fill(LauncherTheme.tint(.settings)))
                             }
                             .buttonStyle(PressStyle())
-                            .disabled(!model.rootIsValid)
+                            .disabled(model.launcherSourcesURL == nil)
                         }
                         Spacer(minLength: 0)
                     }
@@ -243,11 +205,13 @@ struct SettingsView: View {
         }
     }
 
-    private var detectedCaption: String {
-        if model.detectedRoot.isEmpty {
-            return "Scripts live in scripts/ at the repository root."
+    private var rebuildCaption: String {
+        guard let url = model.launcherSourcesURL else {
+            return "Launcher sources not found next to this app, so it cannot rebuild itself."
         }
-        return "Detected \(model.detectedRoot)"
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let path = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
+        return "Rebuild this app from \(path) (debug), then open a new instance and quit this one."
     }
 
     private func row(_ title: String, value: String) -> some View {
@@ -262,20 +226,5 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Select the Prushka repository root"
-        if !model.repoRoot.isEmpty {
-            panel.directoryURL = URL(fileURLWithPath: model.repoRoot)
-        }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        pathDraft = url.path
-        model.setRepoRoot(url.path)
     }
 }

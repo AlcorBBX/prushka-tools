@@ -6,6 +6,7 @@ enum CommitMessageGenerator {
     static let maxLogChars = 4_000
 
     static func generate(
+        workspaceName: String = "",
         repo: NestedGitRepo,
         root: URL,
         agent: CommitAgentConfig,
@@ -32,6 +33,7 @@ enum CommitMessageGenerator {
 
         let prompt = buildPrompt(
             repoLabel: repo.label,
+            workspaceName: workspaceName,
             statusText: truncate(statusText, max: maxStatusChars),
             cachedDiff: truncate(cachedDiff, max: maxDiffChars),
             shortLog: truncate(shortLog, max: maxLogChars)
@@ -63,12 +65,13 @@ enum CommitMessageGenerator {
 
     static func buildPrompt(
         repoLabel: String,
+        workspaceName: String = "",
         statusText: String,
         cachedDiff: String,
         shortLog: String
     ) -> String {
         """
-        You are writing a git commit message for the nested repo "\(repoLabel)" in a Prushka checkout.
+        You are writing a git commit message for the repo "\(repoLabel)"\(workspaceName.isEmpty || workspaceName == repoLabel ? "" : " in the \"\(workspaceName)\" workspace").
 
         Required format — Conventional Commits WITH a scope in parentheses:
           type(scope): Subject line in sentence case or imperative mood

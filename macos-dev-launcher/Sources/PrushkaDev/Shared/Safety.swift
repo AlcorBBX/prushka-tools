@@ -2,37 +2,26 @@ import Foundation
 
 /// Local guardrails so a bad path, registry edit, or typo cannot freely run shell.
 enum Safety {
-    static let knownUnitIDs: Set<String> = [
-        "web-dev", "web-prod",
-        "autogen-stems-dev", "autogen-stems-prod",
-        "desktop-dev", "mobile-dev",
-        "api-memory"
-    ]
+    /// `up.sh` / `down.sh` / `status.sh` next to the workspace registry.
+    static let allowedScripts: Set<String> = Set(WorkspaceProbe.serviceScripts)
 
-    static let knownToolIDs: Set<String> = [
-        "tab-source-fetch",
-        "tab-source-fill",
-        "demo-notes-from-lead"
-    ]
-
-    static let allowedScripts: Set<String> = [
-        "up.sh", "down.sh", "status.sh"
-    ]
-
-    /// First argv token for registry tools / quality jobs (no raw shell).
+    /// First argv token for registry tools / checks (no raw shell strings).
     static let allowedToolBinaries: Set<String> = [
-        "pnpm", "node", "npm", "bun", "npx", "sh", "/bin/sh"
+        "pnpm", "node", "npm", "bun", "npx", "yarn",
+        "swift", "xcodebuild", "make", "go", "cargo", "python3", "uv",
+        "sh", "/bin/sh", "bash", "/bin/bash"
     ]
 
-    static let knownQualityJobIDs: Set<String> = Set(QualityCatalog.jobs.map(\.id))
+    /// Fixed flags `up.sh` / `status.sh` accept besides unit ids and registry `defaultUp`.
+    static let baseScriptArgs: Set<String> = ["--bg", "--json"]
 
-    static let allowedScriptArgs: Set<String> = Set([
-        "dev", "prod", "all",
-        "web", "frontend", "autogen-stems", "desktop", "mobile", "api-memory",
-        "--bg", "--json"
-    ]).union(knownUnitIDs)
-
-    static let knownGitRepoIDs: Set<String> = Set(GitCatalog.repos.map(\.id))
+    /// Unit / tool / check ids: they end up in argv and log file names.
+    static func isSafeID(_ id: String) -> Bool {
+        guard !id.isEmpty, id.count <= 64, id != ".", id != ".." else { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        guard id.unicodeScalars.allSatisfy({ allowed.contains($0) && $0.isASCII }) else { return false }
+        return !id.hasPrefix("-") && !id.hasPrefix(".") && !id.contains("..")
+    }
 
     enum Failure: LocalizedError {
         case invalidRepo
@@ -62,11 +51,11 @@ enum Safety {
         var errorDescription: String? {
             switch self {
             case .invalidRepo:
-                "Checkout is not a Prushka repo (need scripts/registry.json, scripts/up.sh, front/package.json)."
+                "Workspace folder not found. Pick one in the workspace menu or Settings."
             case .unknownScript(let name):
                 "Refused unknown script: \(name)"
             case .scriptEscape:
-                "Script path left the repo scripts/ folder."
+                "Script path left the workspace scripts folder."
             case .badScriptArg(let arg):
                 "Refused script argument: \(arg)"
             case .unknownUnit(let id):
@@ -104,7 +93,7 @@ enum Safety {
             case .badCommitMessage(let detail):
                 "Invalid commit message: \(detail)"
             case .missingLauncherSources:
-                "Launcher sources missing (need tools/macos-dev-launcher/Package.swift and Scripts/package-app.sh)."
+                "Launcher sources not found (need Package.swift and Scripts/package-app.sh next to dist/Prushka L.app)."
             case .rebuildFailed(let detail):
                 "Rebuild failed: \(detail)"
             }
@@ -126,45 +115,30 @@ enum Safety {
         return .success(message)
     }
 
-    /// Resolves `tools/macos-dev-launcher` + allowlisted `Scripts/package-app.sh` under the checkout.
-    static func launcherPackageScript(root: URL) -> Result<(script: URL, cwd: URL, app: URL), Failure> {
-        switch containedDirectory(relative: "tools/macos-dev-launcher", root: root) {
-        case .failure(let error):
-            return .failure(error)
-        case .success(let launcherRoot):
-            let package = launcherRoot.appendingPathComponent("Package.swift")
-            let script = launcherRoot
-                .appendingPathComponent("Scripts")
-                .appendingPathComponent("package-app.sh")
-                .standardizedFileURL
-            let scriptsDir = launcherRoot.appendingPathComponent("Scripts").standardizedFileURL
-            guard FileManager.default.fileExists(atPath: package.path),
-                  FileManager.default.fileExists(atPath: script.path)
-            else {
-                return .failure(.missingLauncherSources)
-            }
-            let resolved = script.resolvingSymlinksInPath()
-            let scriptsResolved = scriptsDir.resolvingSymlinksInPath()
-            guard resolved.path.hasPrefix(scriptsResolved.path + "/")
-                || resolved.path == scriptsResolved.appendingPathComponent("package-app.sh").path
-            else {
-                return .failure(.scriptEscape)
-            }
-            let app = launcherRoot
-                .appendingPathComponent("dist")
-                .appendingPathComponent("Prushka L.app")
-            return .success((script, launcherRoot, app))
+    /// Validates the launcher source tree (`Package.swift` + allowlisted `Scripts/package-app.sh`).
+    static func launcherPackageScript(launcherRoot: URL) -> Result<(script: URL, cwd: URL, app: URL), Failure> {
+        let launcherRoot = launcherRoot.standardizedFileURL
+        let package = launcherRoot.appendingPathComponent("Package.swift")
+        let scriptsDir = launcherRoot.appendingPathComponent("Scripts").standardizedFileURL
+        let script = scriptsDir.appendingPathComponent("package-app.sh").standardizedFileURL
+        guard FileManager.default.fileExists(atPath: package.path),
+              FileManager.default.fileExists(atPath: script.path)
+        else {
+            return .failure(.missingLauncherSources)
         }
+        let resolved = script.resolvingSymlinksInPath()
+        let scriptsResolved = scriptsDir.resolvingSymlinksInPath()
+        guard resolved.path == scriptsResolved.appendingPathComponent("package-app.sh").path else {
+            return .failure(.scriptEscape)
+        }
+        let app = launcherRoot
+            .appendingPathComponent("dist")
+            .appendingPathComponent("Prushka L.app")
+        return .success((script, launcherRoot, app))
     }
 
-    /// Resolves a known nested git repo under the Prushka checkout.
+    /// Resolves a discovered git repo (root `.` or nested) inside the workspace.
     static func gitRepoURL(repo: NestedGitRepo, root: URL) -> Result<URL, Failure> {
-        guard knownGitRepoIDs.contains(repo.id),
-              let canonical = GitCatalog.repo(id: repo.id),
-              canonical == repo
-        else {
-            return .failure(.unknownGitRepo(repo.id))
-        }
         switch containedDirectory(relative: repo.relativePath, root: root) {
         case .failure(let error):
             return .failure(error)
@@ -282,67 +256,54 @@ enum Safety {
         return line
     }
 
+    /// A workspace is any existing folder; what it supports is probed separately.
     static func validateRepo(_ path: String) -> Result<URL, Failure> {
-        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.invalidRepo) }
+        let url = URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath).standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
             return .failure(.invalidRepo)
         }
-        let markers = [
-            "scripts/registry.json",
-            "scripts/up.sh",
-            "scripts/down.sh",
-            "scripts/status.sh",
-            "front/package.json"
-        ]
-        for marker in markers {
-            let item = url.appendingPathComponent(marker)
-            guard FileManager.default.fileExists(atPath: item.path) else {
-                return .failure(.invalidRepo)
-            }
-        }
         return .success(url)
     }
 
-    static func scriptURL(named name: String, root: URL) -> Result<URL, Failure> {
+    /// Allowlisted service script inside the workspace scripts folder (where the registry lives).
+    static func scriptURL(named name: String, scriptsDir: URL) -> Result<URL, Failure> {
         let base = (name as NSString).lastPathComponent
         guard allowedScripts.contains(base), base == name, !name.contains("/") else {
             return .failure(.unknownScript(name))
         }
-        let url = root.appendingPathComponent("scripts").appendingPathComponent(base).standardizedFileURL
-        let scriptsDir = root.appendingPathComponent("scripts").standardizedFileURL
-        guard url.path.hasPrefix(scriptsDir.path + "/") || url.path == scriptsDir.appendingPathComponent(base).path else {
-            return .failure(.scriptEscape)
-        }
-        let resolved = url.resolvingSymlinksInPath()
-        guard resolved.path.hasPrefix(scriptsDir.resolvingSymlinksInPath().path + "/")
-            || resolved.path == scriptsDir.resolvingSymlinksInPath().appendingPathComponent(base).path
+        let dir = scriptsDir.standardizedFileURL.resolvingSymlinksInPath()
+        let resolved = dir.appendingPathComponent(base).resolvingSymlinksInPath()
+        guard resolved.path == dir.appendingPathComponent(base).path
+            || resolved.deletingLastPathComponent().path == dir.path
         else {
             return .failure(.scriptEscape)
         }
-        guard FileManager.default.isExecutableFile(atPath: resolved.path)
-            || FileManager.default.fileExists(atPath: resolved.path)
-        else {
+        guard FileManager.default.fileExists(atPath: resolved.path) else {
             return .failure(.unknownScript(name))
         }
         return .success(resolved)
     }
 
-    static func validateScriptArguments(_ args: [String]) -> Result<[String], Failure> {
+    /// Script args must be known unit ids, registry `defaultUp` tokens, or fixed flags.
+    static func validateScriptArguments(_ args: [String], allowed: Set<String>) -> Result<[String], Failure> {
         for arg in args {
-            if allowedScriptArgs.contains(arg) { continue }
-            if knownUnitIDs.contains(arg) { continue }
-            return .failure(.badScriptArg(arg))
+            let known = baseScriptArgs.contains(arg) || allowed.contains(arg)
+            guard known, baseScriptArgs.contains(arg) || isSafeID(arg) else {
+                return .failure(.badScriptArg(arg))
+            }
         }
         return .success(args)
     }
 
-    static func validateUnitID(_ id: String) -> Result<String, Failure> {
-        knownUnitIDs.contains(id) ? .success(id) : .failure(.unknownUnit(id))
+    static func validateUnitID(_ id: String, known: [String]) -> Result<String, Failure> {
+        isSafeID(id) && known.contains(id) ? .success(id) : .failure(.unknownUnit(id))
     }
 
     static func validateTool(_ tool: RegistryTool, root: URL) -> Result<(command: [String], cwd: URL), Failure> {
-        guard knownToolIDs.contains(tool.id) else {
+        guard isSafeID(tool.id) else {
             return .failure(.unknownTool(tool.id))
         }
         guard !tool.command.isEmpty else {
@@ -370,9 +331,13 @@ enum Safety {
         }
     }
 
-    static func validateQualityJob(_ job: QualityJob, root: URL) -> Result<(command: [String], cwd: URL), Failure> {
-        guard knownQualityJobIDs.contains(job.id),
-              let canonical = QualityCatalog.job(id: job.id),
+    static func validateQualityJob(
+        _ job: QualityJob,
+        root: URL,
+        known: [QualityJob]
+    ) -> Result<(command: [String], cwd: URL), Failure> {
+        guard isSafeID(job.id),
+              let canonical = known.first(where: { $0.id == job.id }),
               canonical == job
         else {
             return .failure(.unknownQualityJob(job.id))
@@ -423,11 +388,8 @@ enum Safety {
     }
 
     static func logFileURL(unitID: String, root: URL, preferred: String?) -> Result<URL, Failure> {
-        switch validateUnitID(unitID) {
-        case .failure(let error):
-            return .failure(error)
-        case .success:
-            break
+        guard isSafeID(unitID) else {
+            return .failure(.unknownUnit(unitID))
         }
         let logsDir = root.appendingPathComponent(".run/logs").standardizedFileURL
         if let preferred, !preferred.isEmpty {
@@ -468,7 +430,8 @@ enum Safety {
         // No shell metacharacters / path escape.
         let banned = CharacterSet(charactersIn: ";|&$`<>\\\"'(){}[]!*?\n\r\t")
         if token.unicodeScalars.contains(where: { banned.contains($0) }) { return false }
-        if token.contains("..") { return false }
+        // `./...` is Go's package wildcard, not a path escape.
+        if token.contains(".."), token != "./..." { return false }
         return true
     }
 }

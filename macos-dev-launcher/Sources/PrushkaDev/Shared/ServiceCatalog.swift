@@ -13,7 +13,7 @@ struct ServiceVariant: Identifiable, Equatable, Sendable {
 struct ServiceFamily: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
-    let group: ServiceGroup
+    let group: String
     let variants: [ServiceVariant]
     let defaultVariantID: String
 
@@ -22,65 +22,75 @@ struct ServiceFamily: Identifiable, Equatable, Sendable {
     }
 }
 
-enum ServiceCatalog {
-    static let families: [ServiceFamily] = [
-        ServiceFamily(
-            id: "web",
-            title: "Web",
-            group: .clients,
-            variants: [
-                ServiceVariant(id: "web-dev", chip: "Dev"),
-                ServiceVariant(id: "web-prod", chip: "Prod"),
-            ],
-            defaultVariantID: "web-dev"
-        ),
-        ServiceFamily(
-            id: "desktop",
-            title: "Desktop",
-            group: .clients,
-            variants: [
-                ServiceVariant(id: "desktop-dev", chip: "Dev"),
-            ],
-            defaultVariantID: "desktop-dev"
-        ),
-        ServiceFamily(
-            id: "mobile",
-            title: "Mobile",
-            group: .clients,
-            variants: [
-                ServiceVariant(id: "mobile-dev", chip: "Dev"),
-            ],
-            defaultVariantID: "mobile-dev"
-        ),
-        ServiceFamily(
-            id: "stems",
-            title: "Stems",
-            group: .workers,
-            variants: [
-                ServiceVariant(id: "autogen-stems-dev", chip: "Dev"),
-                ServiceVariant(id: "autogen-stems-prod", chip: "Prod"),
-            ],
-            defaultVariantID: "autogen-stems-dev"
-        ),
-        ServiceFamily(
-            id: "api",
-            title: "API",
-            group: .api,
-            variants: [
-                ServiceVariant(id: "api-memory", chip: "Memory"),
-            ],
-            defaultVariantID: "api-memory"
-        ),
-    ]
+struct ServiceGroupInfo: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let families: [ServiceFamily]
+}
 
-    static func families(in group: ServiceGroup) -> [ServiceFamily] {
-        families.filter { $0.group == group }
+/// Builds the Services layout from a workspace registry.
+///
+/// Registry units may set `group`, `family`, and `chip`; otherwise units sharing a
+/// `label` become one row, the chip is the id suffix (`web-dev` → `Dev`), and the
+/// group is "Services".
+enum ServiceCatalog {
+    static func build(units: [RegistryUnit]) -> [ServiceGroupInfo] {
+        var groupOrder: [String] = []
+        var familyOrder: [String: [String]] = [:]
+        var familyUnits: [String: [RegistryUnit]] = [:]
+        var familyGroup: [String: String] = [:]
+
+        for unit in units {
+            let group = nonEmpty(unit.group) ?? "Services"
+            let familyKey = nonEmpty(unit.family) ?? slug(unit.label)
+            if !groupOrder.contains(group) {
+                groupOrder.append(group)
+            }
+            if familyUnits[familyKey] == nil {
+                familyOrder[group, default: []].append(familyKey)
+                familyGroup[familyKey] = group
+            }
+            familyUnits[familyKey, default: []].append(unit)
+        }
+
+        return groupOrder.map { group in
+            let families = (familyOrder[group] ?? []).compactMap { key -> ServiceFamily? in
+                guard let members = familyUnits[key], let first = members.first else { return nil }
+                let variants = members.map { ServiceVariant(id: $0.id, chip: chip(for: $0)) }
+                let preferred = variants.first { $0.chip == "Dev" } ?? variants[0]
+                return ServiceFamily(
+                    id: key,
+                    title: first.label,
+                    group: familyGroup[key] ?? group,
+                    variants: variants,
+                    defaultVariantID: preferred.id
+                )
+            }
+            return ServiceGroupInfo(id: slug(group), title: group, families: families)
+        }
+        .filter { !$0.families.isEmpty }
     }
 
-    static func family(containingUnitID id: String) -> ServiceFamily? {
-        families.first { family in
-            family.variants.contains { $0.id == id }
+    static func chip(for unit: RegistryUnit) -> String {
+        if let chip = nonEmpty(unit.chip) {
+            return chip
         }
+        guard let dash = unit.id.lastIndex(of: "-") else { return "Run" }
+        let suffix = unit.id[unit.id.index(after: dash)...]
+        return suffix.isEmpty ? "Run" : suffix.prefix(1).uppercased() + suffix.dropFirst()
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
+
+    static func slug(_ value: String) -> String {
+        let lowered = value.lowercased()
+        let mapped = lowered.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }
+        return String(mapped).split(separator: "-").joined(separator: "-")
     }
 }
 

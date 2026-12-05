@@ -47,13 +47,13 @@ enum AgentPresence {
             return go(.services, token: token, action: "Services", targetID: "services")
         case .serviceLog(let id):
             model.showService(unitID: id)
-            return go(.services, token: token, action: "Open \(unitLabel(id)) log", targetID: id)
+            return go(.services, token: token, action: "Open \(unitLabel(id, model)) log", targetID: id)
         case .startUnit(let id):
             model.showService(unitID: id)
-            return go(.services, token: token, action: "Start \(unitLabel(id))", targetID: id)
+            return go(.services, token: token, action: "Start \(unitLabel(id, model))", targetID: id)
         case .stopUnit(let id, _):
             model.showService(unitID: id)
-            return go(.services, token: token, action: "Stop \(unitLabel(id))", targetID: id)
+            return go(.services, token: token, action: "Stop \(unitLabel(id, model))", targetID: id)
         case .startDefault:
             return go(.services, token: token, action: "Start default", targetID: "services-start-default")
         case .stopAll:
@@ -62,19 +62,19 @@ enum AgentPresence {
             return go(.checks, token: token, action: "Checks", targetID: "checks")
         case .check(let id):
             model.showCheck(id: id)
-            return go(.checks, token: token, action: "Open \(checkLabel(id))", targetID: id)
+            return go(.checks, token: token, action: "Open \(checkLabel(id, model))", targetID: id)
         case .runCheck(let id):
             model.showCheck(id: id)
-            return go(.checks, token: token, action: "Run \(checkLabel(id))", targetID: id)
+            return go(.checks, token: token, action: "Run \(checkLabel(id, model))", targetID: id)
         case .cancelCheck(let id):
             model.showCheck(id: id)
-            return go(.checks, token: token, action: "Stop \(checkLabel(id))", targetID: id)
+            return go(.checks, token: token, action: "Stop \(checkLabel(id, model))", targetID: id)
         case .gitStatus:
             return go(.git, token: token, action: "Git status", targetID: "git-refresh")
         case .refreshGit:
             return go(.git, token: token, action: "Refresh", targetID: "git-refresh")
         case .selectGitRepo(let id):
-            return go(.git, token: token, action: "Select \(repoLabel(id))", targetID: "git-repo-\(id)")
+            return go(.git, token: token, action: "Select \(repoLabel(id, model))", targetID: "git-repo-\(id)")
         case .stageGit(let all, let paths):
             if !all { model.gitSelectedPaths = Set(paths) }
             return go(.git, token: token, action: all ? "Stage all" : "Stage \(paths.count) files", targetID: all ? "git-stage-all" : "git-stage")
@@ -107,7 +107,7 @@ enum AgentPresence {
             return go(.logs, token: token, action: "Logs", targetID: model.selectedLogID)
         case .log(let id):
             model.selectLog(id)
-            return go(.logs, token: token, action: unitLabel(id), targetID: id)
+            return go(.logs, token: token, action: unitLabel(id, model), targetID: id)
         case .audioScenarios:
             revealAudio(audio, root: model.validatedRoot, screen: .suites)
             return go(.audioQa, token: token, action: "Scenarios", targetID: "audio-suites")
@@ -156,18 +156,18 @@ enum AgentPresence {
         AgentCursor(token: token, section: model.section, action: action, targetID: targetID)
     }
 
-    private static func unitLabel(_ id: String) -> String {
-        let chip = UnitFace.chip(for: id)
-        return chip.isEmpty ? UnitFace.title(for: id) : "\(UnitFace.title(for: id)) \(chip)"
+    private static func unitLabel(_ id: String, _ model: LauncherModel) -> String {
+        let chip = model.unitChip(id)
+        return chip.isEmpty ? model.unitTitle(id) : "\(model.unitTitle(id)) \(chip)"
     }
 
-    private static func checkLabel(_ id: String) -> String {
-        guard let job = QualityCatalog.job(id: id) else { return id }
+    private static func checkLabel(_ id: String, _ model: LauncherModel) -> String {
+        guard let job = model.profile.qualityJob(id: id) else { return id }
         return "\(job.title) \(job.chip)"
     }
 
-    private static func repoLabel(_ id: String) -> String {
-        GitCatalog.repo(id: id)?.label ?? id
+    private static func repoLabel(_ id: String, _ model: LauncherModel) -> String {
+        model.profile.gitRepo(id: id)?.displayName ?? id
     }
 
     private static func toolLabel(_ id: String, model: LauncherModel) -> String {

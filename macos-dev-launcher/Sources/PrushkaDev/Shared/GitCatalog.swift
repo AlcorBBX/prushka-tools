@@ -6,17 +6,61 @@ struct NestedGitRepo: Identifiable, Sendable, Equatable, Hashable {
     let relativePath: String
 
     var title: String { label }
+
+    var isRoot: Bool { relativePath == GitCatalog.rootID }
+
+    /// `front/` for nested repos, the folder name for the workspace root.
+    var displayName: String { isRoot ? label : relativePath + "/" }
 }
 
+/// Finds git repositories in a workspace: the root itself, then nested repos up
+/// to two levels deep (e.g. `front/`, `prushka-services/api/`).
 enum GitCatalog {
-    static let repos: [NestedGitRepo] = [
-        NestedGitRepo(id: "front", label: "front", relativePath: "front"),
-        NestedGitRepo(id: "tools", label: "tools", relativePath: "tools"),
-        NestedGitRepo(id: "scripts", label: "scripts", relativePath: "scripts")
+    static let rootID = "."
+
+    private static let skipped: Set<String> = [
+        "node_modules", "Pods", "DerivedData", "build", "dist", "vendor", "target", "tmp", "temp"
     ]
 
-    static func repo(id: String) -> NestedGitRepo? {
-        repos.first { $0.id == id }
+    static func discover(root: URL, maxDepth: Int = 2) -> [NestedGitRepo] {
+        var found: [NestedGitRepo] = []
+        if hasGit(root) {
+            found.append(NestedGitRepo(id: rootID, label: root.lastPathComponent, relativePath: rootID))
+        }
+        walk(root, relative: "", depth: 1, maxDepth: maxDepth, into: &found)
+        return found
+    }
+
+    private static func walk(_ dir: URL, relative: String, depth: Int, maxDepth: Int, into found: inout [NestedGitRepo]) {
+        guard depth <= maxDepth else { return }
+        let fm = FileManager.default
+        guard let children = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return
+        }
+        let sorted = children.sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
+        for child in sorted {
+            let name = child.lastPathComponent
+            guard !skipped.contains(name) else { continue }
+            let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values?.isDirectory == true, values?.isSymbolicLink != true else { continue }
+            let path = relative.isEmpty ? name : relative + "/" + name
+            if hasGit(child) {
+                found.append(NestedGitRepo(id: path, label: path, relativePath: path))
+                // A repo's own subfolders are its business; don't descend.
+                continue
+            }
+            walk(child, relative: path, depth: depth + 1, maxDepth: maxDepth, into: &found)
+        }
+    }
+
+    static func hasGit(_ dir: URL) -> Bool {
+        FileManager.default.fileExists(atPath: dir.appendingPathComponent(".git").path)
     }
 }
 

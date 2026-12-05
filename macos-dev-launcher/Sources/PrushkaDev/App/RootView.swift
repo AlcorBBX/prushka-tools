@@ -51,6 +51,7 @@ public struct RootView: View {
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: layout)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: model.section)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: agent.controlling)
+        .navigationTitle(model.workspaceName)
     }
 
     private var detail: some View {
@@ -58,7 +59,7 @@ public struct RootView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     detailContent
-                        .id(model.section)
+                        .id("\(model.workspaceRevision)-\(model.section.rawValue)")
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
