@@ -12,9 +12,17 @@ if [[ "${1:-}" == "--release" ]]; then
   CONFIG="release"
 fi
 
-swift build -c "${CONFIG}"
+# The default (swiftbuild) system compiles SwiftTerm's Metal shaders and fails
+# when Xcode's optional Metal Toolchain is not installed; the native system
+# does not need it, so fall back to it instead of leaving a stale app behind.
+BUILD_ARGS=(-c "${CONFIG}")
+if ! swift build "${BUILD_ARGS[@]}"; then
+  echo "Default build failed; retrying with --build-system native" >&2
+  BUILD_ARGS+=(--build-system native)
+  swift build "${BUILD_ARGS[@]}"
+fi
 
-BIN="${ROOT}/.build/${CONFIG}/PrushkaDev"
+BIN="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)/PrushkaDev"
 APP="${ROOT}/dist/Prushka L.app"
 ICON="${ROOT}/Resources/AppIcon.icns"
 

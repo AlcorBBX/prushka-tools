@@ -222,38 +222,31 @@ enum Safety {
         return .failure(.missingBinary(name, hint: hint))
     }
 
+    /// Resolves `name` like `which` does: the first executable file of that name
+    /// in `extraPath`, then the process PATH. Done in-process on purpose: this is
+    /// reached from SwiftUI bodies (Settings status line), and spawning `which`
+    /// with `waitUntilExit()` spins the main run loop mid-body, re-entering the
+    /// view graph update and corrupting SwiftUI's layout state (crash / hang).
     static func which(_ name: String, extraPath: String?) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["which", name]
-        var env = ProcessInfo.processInfo.environment
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        var directories: [String] = []
         if let extraPath, !extraPath.isEmpty {
-            if let existing = env["PATH"], !existing.isEmpty {
-                env["PATH"] = extraPath + ":" + existing
-            } else {
-                env["PATH"] = extraPath
+            directories += extraPath.split(separator: ":").map(String.init)
+        }
+        if let path = ProcessInfo.processInfo.environment["PATH"], !path.isEmpty {
+            directories += path.split(separator: ":").map(String.init)
+        }
+        let fm = FileManager.default
+        for directory in directories where directory.hasPrefix("/") {
+            let candidate = (directory as NSString).appendingPathComponent(name)
+            var isDirectory: ObjCBool = false
+            if fm.fileExists(atPath: candidate, isDirectory: &isDirectory),
+               !isDirectory.boolValue,
+               fm.isExecutableFile(atPath: candidate) {
+                return candidate
             }
         }
-        process.environment = env
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            return nil
-        }
-        guard process.terminationStatus == 0 else { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let line = String(decoding: data, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(whereSeparator: \.isNewline)
-            .first
-            .map(String.init)
-        guard let line, line.contains("/") else { return nil }
-        return line
+        return nil
     }
 
     /// A workspace is any existing folder; what it supports is probed separately.

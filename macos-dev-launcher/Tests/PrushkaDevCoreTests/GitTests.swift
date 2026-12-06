@@ -120,8 +120,34 @@ final class GitTests: XCTestCase {
             cachedDiff: "diff --git a/Sources/Foo.swift",
             shortLog: "feat(ProcessRunner): Enhance PATH"
         )
-        XCTAssertTrue(prompt.contains("ALWAYS include a scope"))
-        XCTAssertTrue(prompt.contains("feat(ProcessRunner):"))
+        XCTAssertTrue(prompt.contains("scope is REQUIRED"))
+        XCTAssertTrue(prompt.contains("Description is REQUIRED"))
+    }
+
+    func testCommitFormatKeepsWellFormedMessage() {
+        let message = "feat(GitView): Move editor up\n\nKeeps the draft visible."
+        XCTAssertEqual(CommitFormat.normalize(message, stagedPaths: []), message)
+    }
+
+    func testCommitFormatRepairsHeaderAndBody() {
+        let raw = "Here is your commit:\nFix: Handle empty status.\n\n\n\n- Guard nil branch\n- Clear entries"
+        XCTAssertEqual(
+            CommitFormat.normalize(raw, stagedPaths: ["Sources/Git/GitRunner.swift"]),
+            "fix(GitRunner): Handle empty status\n\n- Guard nil branch\n- Clear entries"
+        )
+    }
+
+    func testCommitFormatAddsScopeAndDescription() {
+        XCTAssertEqual(
+            CommitFormat.normalize("refactor: Split view", stagedPaths: ["Features/Git/A.swift", "Features/Git/B.swift"]),
+            "refactor(Git): Split view\n\nUpdate A.swift, B.swift."
+        )
+        XCTAssertEqual(
+            CommitFormat.normalize("Tidy things up", stagedPaths: ["README.md"]),
+            "chore(README): Tidy things up\n\nUpdate README.md."
+        )
+        XCTAssertEqual(CommitFormat.parseHeader("feat(api)!: Drop v1")?.breaking, true)
+        XCTAssertNil(CommitFormat.parseHeader("wip: stuff"))
     }
 
     private func XCTAssertNoThrowish<T>(

@@ -13,6 +13,24 @@ final class SafetyTests: XCTestCase {
         XCTAssertThrowsErrorish(Safety.sanitizeToolValue("94a9", type: "number"))
     }
 
+    func testWhichResolvesInProcessPreferringExtraPath() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("which-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let tool = dir.appendingPathComponent("prushka-fake-tool")
+        try Data("#!/bin/sh\n".utf8).write(to: tool)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let plain = dir.appendingPathComponent("not-executable")
+        try Data().write(to: plain)
+
+        XCTAssertEqual(Safety.which("prushka-fake-tool", extraPath: dir.path), tool.path)
+        XCTAssertNil(Safety.which("not-executable", extraPath: dir.path))
+        XCTAssertNil(Safety.which("prushka-fake-tool", extraPath: nil))
+        XCTAssertNil(Safety.which("../prushka-fake-tool", extraPath: dir.path))
+        XCTAssertEqual(Safety.which("sh", extraPath: nil), "/bin/sh")
+    }
+
     func testOpenOnlyLocalhost() {
         XCTAssertNoThrowish(Safety.openableURL("http://localhost:5173/"))
         XCTAssertNoThrowish(Safety.openableURL("http://127.0.0.1:8080/docs"))

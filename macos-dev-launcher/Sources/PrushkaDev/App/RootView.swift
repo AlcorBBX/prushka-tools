@@ -29,7 +29,9 @@ public struct RootView: View {
                     detail
                 }
             case .stacked:
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    WorkspaceSwitcher(showsLabels: true)
+                        .frame(maxWidth: 320)
                     SectionChips()
                     detail
                 }
@@ -37,18 +39,18 @@ public struct RootView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { width = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, newValue in
-                        width = newValue
-                    }
-            }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newValue in
+            // Layout flips (split / rail / stacked) move whole subtrees between
+            // containers; animating that crashes SwiftUI's stack layout, so
+            // apply width changes without a transaction animation.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { width = newValue }
         }
         .background(LauncherTheme.canvas(scheme).ignoresSafeArea())
         .background(WindowChromeBinder(scheme: scheme))
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: layout)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: model.section)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: agent.controlling)
         .navigationTitle(model.workspaceName)

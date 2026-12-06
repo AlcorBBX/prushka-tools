@@ -23,9 +23,9 @@ struct GitView: View {
                 }
             } else {
                 repoPicker
+                messageCard
                 statusCard
                 unpushedCard
-                messageCard
                 lazygitCard
             }
         }
@@ -61,55 +61,56 @@ struct GitView: View {
 
     private var repoPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Repository")
-            GroupedCard {
-                HStack(spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                    ForEach(model.profile.gitRepos) { repo in
-                        let available = model.gitRepoIsAvailable(repo)
-                        let selected = model.selectedGitRepoID == repo.id
-                        Button {
-                            model.selectGitRepo(repo.id)
-                        } label: {
-                            Text(repo.isRoot ? "\(repo.label) (root)" : repo.label)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(selected ? .white : (available ? .primary : .secondary))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background {
-                                    Capsule(style: .continuous)
-                                        .fill(
-                                            selected
-                                                ? LauncherTheme.tint(.git)
-                                                : Color.primary.opacity(available ? 0.06 : 0.03)
-                                        )
-                                }
-                        }
-                        .buttonStyle(PressStyle())
-                        .disabled(!available)
-                        .opacity(available ? 1 : 0.45)
-                        .agentTarget("git-repo-\(repo.id)")
-                        .help(available ? repo.displayName : "No .git under \(repo.displayName)")
-                    }
-                    }
-                    .padding(.vertical, 2)
-                    }
-                    Spacer(minLength: 0)
-                    if model.gitBusy {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
+            HStack(spacing: 8) {
+                SectionLabel("Repository")
+                Spacer(minLength: 0)
+                if model.gitBusy {
+                    ProgressView().controlSize(.small)
                 }
-                .padding(14)
+            }
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                ForEach(model.profile.gitRepos) { repo in
+                    let available = model.gitRepoIsAvailable(repo)
+                    let selected = model.selectedGitRepoID == repo.id
+                    Button {
+                        model.selectGitRepo(repo.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: repo.isRoot ? "folder.fill" : "arrow.triangle.branch")
+                                .font(.system(size: 10, weight: .semibold))
+                                .opacity(0.8)
+                            Text(repo.isRoot ? repo.label : repo.relativePath)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .fixedSize()
+                        .foregroundStyle(selected ? .white : (available ? .primary : .secondary))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background {
+                            Capsule(style: .continuous)
+                                .fill(selected ? LauncherTheme.tint(.git) : LauncherTheme.card(scheme))
+                        }
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .stroke(selected ? Color.clear : LauncherTheme.stroke(scheme), lineWidth: 1)
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                    .disabled(!available)
+                    .opacity(available ? 1 : 0.45)
+                    .agentTarget("git-repo-\(repo.id)")
+                    .help(available ? repo.displayName : "No .git under \(repo.displayName)")
+                }
             }
         }
     }
 
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                SectionLabel("Status")
+            HStack(spacing: 6) {
+                SectionLabel(model.gitEntries.isEmpty ? "Changes" : "Changes · \(model.gitEntries.count)")
                 Spacer(minLength: 0)
                 if !model.gitBranch.isEmpty {
                     Text(model.gitBranch)
@@ -140,6 +141,15 @@ struct GitView: View {
             GroupedCard {
                 VStack(alignment: .leading, spacing: 12) {
                     actionsRow
+                    if !model.gitEntries.isEmpty {
+                        HStack {
+                            Text("\(model.gitStagedCount) staged · \(model.gitEntries.count - model.gitStagedCount) not staged")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.tertiary)
+                            Spacer(minLength: 0)
+                            selectAllButton
+                        }
+                    }
                     if model.gitEntries.isEmpty {
                         Text(model.gitStatusError == nil ? "Working tree clean." : " ")
                             .font(.callout)
@@ -204,40 +214,62 @@ struct GitView: View {
     }
 
     private var actionsRow: some View {
-        HStack(spacing: 8) {
-            gitButton("Refresh", target: "git-refresh") {
-                Task { await model.refreshGitStatus() }
-            }
-            gitButton("Stage selected", target: "git-stage") {
-                Task { await model.stageGit(all: false) }
-            }
-            .disabled(model.gitSelectedPaths.isEmpty || model.gitBusy)
-            gitButton("Stage all", target: "git-stage-all") {
-                Task { await model.stageGit(all: true) }
-            }
-            .disabled(model.gitBusy || model.gitEntries.isEmpty)
-            gitButton("Unstage selected", target: "git-unstage") {
-                Task { await model.unstageGit(all: false) }
-            }
-            .disabled(model.gitSelectedPaths.isEmpty || model.gitBusy)
-            gitButton("Unstage all", target: "git-unstage-all") {
-                Task { await model.unstageGit(all: true) }
-            }
-            .disabled(model.gitBusy || model.gitEntries.isEmpty)
-            Spacer(minLength: 0)
-            if !model.gitEntries.isEmpty {
-                Button(model.gitSelectedPaths.count == model.gitEntries.count ? "Clear" : "Select all") {
-                    if model.gitSelectedPaths.count == model.gitEntries.count {
-                        model.clearGitPathSelection()
-                    } else {
-                        model.selectAllGitPaths()
-                    }
+        let busy = model.gitBusy
+        let noSelection = model.gitSelectedPaths.isEmpty
+        let empty = model.gitEntries.isEmpty
+        return HStack(alignment: .top, spacing: 8) {
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                PillButton(title: noSelection ? "Stage" : "Stage \(model.gitSelectedPaths.count)", symbol: "plus") {
+                    Task { await model.stageGit(all: false) }
                 }
-                .buttonStyle(PressStyle())
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .disabled(noSelection || busy)
+                .agentTarget("git-stage")
+                PillButton(title: "Stage all", symbol: "plus.circle") {
+                    Task { await model.stageGit(all: true) }
+                }
+                .disabled(busy || empty)
+                .agentTarget("git-stage-all")
+                PillButton(title: noSelection ? "Unstage" : "Unstage \(model.gitSelectedPaths.count)", symbol: "minus") {
+                    Task { await model.unstageGit(all: false) }
+                }
+                .disabled(noSelection || busy)
+                .agentTarget("git-unstage")
+                PillButton(title: "Unstage all", symbol: "minus.circle") {
+                    Task { await model.unstageGit(all: true) }
+                }
+                .disabled(busy || model.gitStagedCount == 0)
+                .agentTarget("git-unstage-all")
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task { await model.refreshGitStatus() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Color.primary.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .disabled(busy)
+            .help("Refresh")
+            .agentTarget("git-refresh")
+        }
+    }
+
+    private var selectAllButton: some View {
+        let allSelected = !model.gitEntries.isEmpty && model.gitSelectedPaths.count == model.gitEntries.count
+        return Button(allSelected ? "Clear selection" : "Select all") {
+            if allSelected {
+                model.clearGitPathSelection()
+            } else {
+                model.selectAllGitPaths()
             }
         }
+        .buttonStyle(.plain)
+        .font(.system(size: 11.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .pointingHandCursor()
     }
 
     private var fileList: some View {
@@ -267,9 +299,7 @@ struct GitView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 0)
-                        Text(entry.statusLabel)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
+                        StatusChip(title: entry.statusLabel, tint: statusTint(entry.kind))
                     }
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
@@ -281,100 +311,87 @@ struct GitView: View {
     }
 
     private var messageCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Commit message")
+        let draftEmpty = model.commitMessageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                SectionLabel("Commit")
+                Spacer(minLength: 0)
+                if model.gitStagedCount > 0 {
+                    metaChip("\(model.gitStagedCount) staged", tint: Color(red: 0.20, green: 0.72, blue: 0.48))
+                }
+            }
             GroupedCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Draft via \(model.commitAgent.provider.label) from staged changes (Conventional Commits with scope). Commit uses the text below. Change the agent in Settings.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    TextEditor(text: Bindable(model).commitMessageDraft)
-                        .font(.system(size: 13, design: .monospaced))
-                        .frame(minHeight: 110, maxHeight: 200)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(LauncherTheme.field(scheme))
-                        )
-                        .agentTarget("git-message")
-
-                    HStack(spacing: 10) {
-                        Button {
-                            Task { await model.generateCommitMessage() }
-                        } label: {
-                            Text(model.gitGenerating ? "Generating…" : "Generate")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 7)
-                                .background(Capsule(style: .continuous).fill(LauncherTheme.tint(.git)))
+                VStack(alignment: .leading, spacing: 10) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: Bindable(model).commitMessageDraft)
+                            .font(.system(size: 13, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 6)
+                        if draftEmpty {
+                            Text("type(scope): Title\n\nDescription")
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .allowsHitTesting(false)
                         }
-                        .buttonStyle(PressStyle())
-                        .disabled(model.gitBusy || model.gitGenerating)
-                        .agentTarget("git-generate")
+                    }
+                    .frame(minHeight: 96, maxHeight: 180)
+                    .padding(4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(LauncherTheme.field(scheme))
+                    )
+                    .agentTarget("git-message")
 
-                        Button {
-                            Task { await model.commitWithDraft() }
-                        } label: {
-                            Text("Commit")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 7)
-                                .background(
-                                    Capsule(style: .continuous)
-                                        .fill(Color(red: 0.20, green: 0.72, blue: 0.48))
-                                )
-                        }
-                        .buttonStyle(PressStyle())
-                        .disabled(
-                            model.gitBusy
-                                || model.gitGenerating
-                                || model.commitMessageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        )
-                        .agentTarget("git-commit")
-
-                        if model.canPushGit {
-                            Button {
-                                Task { await model.pushGit() }
-                            } label: {
-                                Text(model.gitAhead > 1 ? "Push \(model.gitAhead)" : "Push")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(Color(red: 0.22, green: 0.48, blue: 0.98))
-                                    )
+                    HStack(alignment: .center, spacing: 8) {
+                        FlowLayout(spacing: 6, lineSpacing: 6) {
+                            PillButton(
+                                title: model.gitGenerating ? "Generating…" : "Generate",
+                                symbol: "sparkles",
+                                kind: .filled(LauncherTheme.tint(.git))
+                            ) {
+                                Task { await model.generateCommitMessage() }
                             }
-                            .buttonStyle(PressStyle())
-                            .disabled(model.gitBusy || model.gitGenerating)
-                            .agentTarget("git-push")
-                        }
+                            .disabled(model.gitBusy || model.gitGenerating || model.gitStagedCount == 0)
+                            .agentTarget("git-generate")
 
-                        if model.gitGenerating || model.gitBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
+                            PillButton(title: "Commit", symbol: "checkmark", kind: .filled(Color(red: 0.20, green: 0.66, blue: 0.45))) {
+                                Task { await model.commitWithDraft() }
+                            }
+                            .disabled(model.gitBusy || model.gitGenerating || draftEmpty || model.gitStagedCount == 0)
+                            .agentTarget("git-commit")
 
-                        Button("Copy") {
-                            model.copyCommitMessage()
-                        }
-                        .buttonStyle(PressStyle())
-                        .disabled(model.commitMessageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if model.canPushGit {
+                                PillButton(
+                                    title: model.gitAhead > 1 ? "Push \(model.gitAhead)" : "Push",
+                                    symbol: "arrow.up",
+                                    kind: .filled(Color(red: 0.22, green: 0.48, blue: 0.98))
+                                ) {
+                                    Task { await model.pushGit() }
+                                }
+                                .disabled(model.gitBusy || model.gitGenerating)
+                                .agentTarget("git-push")
+                            }
 
+                            PillButton(title: "Copy", symbol: "doc.on.doc") {
+                                model.copyCommitMessage()
+                            }
+                            .disabled(draftEmpty)
+                        }
                         Spacer(minLength: 0)
+                        if model.gitGenerating || model.gitBusy {
+                            ProgressView().controlSize(.small)
+                        }
                     }
                 }
-                .padding(14)
+                .padding(12)
             }
-            Text("Commit uses git commit -F on staged files; Push runs git push (no --force). Hooks still run.")
+            Text("Drafts with \(model.commitAgent.provider.label) from the staged diff as type(scope): Title + description. Commit runs git commit -F (hooks run); Push never forces.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
     }
@@ -383,32 +400,38 @@ struct GitView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("lazygit")
             GroupedCard {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Open lazygit inside Prushka L for the selected repo.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Text("Embedded PTY — branches, rebase, force-push, and the rest of the TUI.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        lazygitText
+                        Spacer(minLength: 12)
+                        lazygitButton
                     }
-                    Spacer(minLength: 0)
-                    Button {
-                        openLazygitSheet()
-                    } label: {
-                        Text("Open lazygit")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
-                            .background(Capsule(style: .continuous).fill(LauncherTheme.tint(.git)))
+                    VStack(alignment: .leading, spacing: 10) {
+                        lazygitText
+                        lazygitButton
                     }
-                    .buttonStyle(PressStyle())
-                    .disabled(model.selectedGitRepo.map { !model.gitRepoIsAvailable($0) } ?? true)
                 }
                 .padding(14)
             }
         }
+    }
+
+    private var lazygitText: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Full TUI for \(model.selectedGitRepo?.displayName ?? "the selected repo")")
+                .font(.callout.weight(.medium))
+            Text("Branches, rebase, stash, force-push — in an embedded terminal.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var lazygitButton: some View {
+        PillButton(title: "Open lazygit", symbol: "terminal", kind: .tinted(LauncherTheme.tint(.git))) {
+            openLazygitSheet()
+        }
+        .disabled(model.selectedGitRepo.map { !model.gitRepoIsAvailable($0) } ?? true)
     }
 
     private func openLazygitSheet() {
@@ -424,20 +447,13 @@ struct GitView: View {
         }
     }
 
-    private func gitButton(_ title: String, target: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
+    private func statusTint(_ kind: GitPathKind) -> Color {
+        switch kind {
+        case .staged: Color(red: 0.20, green: 0.72, blue: 0.48)
+        case .both: LauncherTheme.tint(.git)
+        case .unstaged: Color(red: 0.95, green: 0.62, blue: 0.22)
+        case .untracked: .secondary
         }
-        .buttonStyle(PressStyle())
-        .disabled(model.gitBusy)
-        .agentTarget(target)
     }
 
     private func metaChip(_ title: String, tint: Color) -> some View {

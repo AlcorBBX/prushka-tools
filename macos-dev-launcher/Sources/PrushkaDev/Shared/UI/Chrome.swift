@@ -238,14 +238,15 @@ struct ErrorBanner: View {
 
 struct NavIcon: View {
     let section: AppSection
+    var size: CGFloat = 28
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
+        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
             .fill(LauncherTheme.tint(section).gradient)
-            .frame(width: 28, height: 28)
+            .frame(width: size, height: size)
             .overlay {
                 Image(systemName: section.symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: size * 0.46, weight: .semibold))
                     .foregroundStyle(.white)
             }
             .shadow(color: .black.opacity(0.28), radius: 1, y: 1)
@@ -363,22 +364,21 @@ struct SectionChips: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                WorkspaceSwitcher(showsLabels: true)
-                    .frame(maxWidth: 260)
+        FlowLayout(spacing: 6, lineSpacing: 6) {
                 ForEach(model.availableSections) { section in
                     Button {
                         withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) {
                             model.section = section
                         }
                     } label: {
-                        HStack(spacing: 8) {
-                            NavIcon(section: section)
+                        HStack(spacing: 7) {
+                            NavIcon(section: section, size: 22)
                             Text(section.title)
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.system(size: 13, weight: .medium))
                         }
-                        .padding(.horizontal, 8)
+                        .fixedSize()
+                        .padding(.leading, 5)
+                        .padding(.trailing, 11)
                         .padding(.vertical, 4)
                         .background {
                             Capsule(style: .continuous)
@@ -391,8 +391,116 @@ struct SectionChips: View {
                     }
                     .buttonStyle(PressStyle())
                 }
+        }
+    }
+}
+
+/// Left-aligned wrapping row: children keep their natural size and flow onto new lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        let width = rows.map(\.width).max() ?? 0
+        let proposed = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        return CGSize(width: proposed ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
             }
-            .padding(.vertical, 2)
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            if needed > width, !current.indices.isEmpty {
+                rows.append(current)
+                current = Row()
+            }
+            current.width = current.indices.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.indices.append(index)
+        }
+        if !current.indices.isEmpty {
+            rows.append(current)
+        }
+        return rows
+    }
+}
+
+/// Capsule action button used across sections.
+struct PillButton: View {
+    enum Kind {
+        case filled(Color)
+        case tinted(Color)
+        case plain
+    }
+
+    let title: String
+    var symbol: String?
+    var kind: Kind = .plain
+    var action: () -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(foreground)
+            .background(Capsule(style: .continuous).fill(background))
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .filled: .white
+        case .tinted(let tint): tint
+        case .plain: .primary
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .filled(let tint): tint
+        case .tinted(let tint): tint.opacity(0.15)
+        case .plain: Color.primary.opacity(0.07)
         }
     }
 }

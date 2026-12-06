@@ -55,6 +55,8 @@ public final class LauncherModel {
     /// Plain `git push` only works with a tracked upstream that is behind local.
     var canPushGit: Bool { gitHasUpstream && gitAhead > 0 }
 
+    var gitStagedCount: Int { gitEntries.filter { $0.kind == .staged || $0.kind == .both }.count }
+
     var gitHasUpstream: Bool { gitUpstream != nil }
 
     // MARK: Self-rebuild
@@ -736,7 +738,8 @@ public final class LauncherModel {
             extraPath: loginPath,
             statusText: statusText,
             cachedDiff: cachedDiff,
-            shortLog: shortLog
+            shortLog: shortLog,
+            stagedPaths: gitEntries.filter { $0.kind == .staged || $0.kind == .both }.map(\.path)
         ) {
         case .failure(let error):
             actionError = error.localizedDescription

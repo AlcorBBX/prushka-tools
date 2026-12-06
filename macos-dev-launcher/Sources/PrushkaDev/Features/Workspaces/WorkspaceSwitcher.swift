@@ -54,15 +54,17 @@ struct WorkspaceBadge: View {
     }
 }
 
-/// Sidebar header: current workspace with a menu to switch, add, or manage.
+/// Sidebar header: current workspace; click for a popover to switch, add, or manage.
 struct WorkspaceSwitcher: View {
     @Environment(LauncherModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     var showsLabels: Bool
+    @State private var open = false
+    @State private var hovered = false
 
     var body: some View {
-        Menu {
-            WorkspaceMenuItems(model: model)
+        Button {
+            open.toggle()
         } label: {
             HStack(spacing: 10) {
                 WorkspaceBadge(name: model.workspaceName)
@@ -89,15 +91,109 @@ struct WorkspaceSwitcher: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                    .fill(Color.primary.opacity(hovered || open ? 0.09 : 0.05))
             }
             .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(PressStyle())
+        .onHover { hovered = $0 }
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            WorkspacePopover(close: { open = false })
+                .environment(model)
+        }
         .help("Switch workspace (⌃⌘1–9)")
         .accessibilityLabel("Workspace: \(model.workspaceName)")
+    }
+}
+
+private struct WorkspacePopover: View {
+    @Environment(LauncherModel.self) private var model
+    var close: () -> Void
+    @State private var hoveredID: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("WORKSPACES")
+                .font(.caption2.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+            ForEach(Array(model.workspaces.ordered.enumerated()), id: \.element.id) { index, workspace in
+                let active = workspace.id == model.workspaces.activeID
+                Button {
+                    close()
+                    Task { await model.switchWorkspace(to: workspace.id) }
+                } label: {
+                    HStack(spacing: 10) {
+                        WorkspaceBadge(name: workspace.name, size: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(workspace.name)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(workspace.exists ? .primary : .secondary)
+                            Text(workspace.exists ? workspace.displayPath : "Folder missing")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 12)
+                        if active {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(LauncherTheme.tint(.settings))
+                        } else if index < 9 {
+                            Text("⌃⌘\(index + 1)")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(hoveredID == workspace.id || active ? Color.primary.opacity(active ? 0.07 : 0.1) : .clear)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!workspace.exists || active)
+                .onHover { hoveredID = $0 ? workspace.id : (hoveredID == workspace.id ? nil : hoveredID) }
+            }
+            Divider().padding(.vertical, 6)
+            row("Add Workspace…", symbol: "plus") {
+                close()
+                WorkspaceMenuItems(model: model).addFolder()
+            }
+            row("Rescan", symbol: "arrow.clockwise") {
+                close()
+                Task { await model.rescanWorkspace() }
+            }
+            row("Manage Workspaces…", symbol: "gearshape") {
+                close()
+                model.section = .settings
+            }
+        }
+        .padding(8)
+        .frame(width: 300)
+    }
+
+    private func row(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 24)
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.system(size: 13))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -147,7 +243,7 @@ struct WorkspaceMenuItems: View {
         }
     }
 
-    private func addFolder() {
+    func addFolder() {
         guard let url = WorkspacePicker.chooseFolder(
             message: "Choose a project folder to add as a workspace",
             prompt: "Add",
