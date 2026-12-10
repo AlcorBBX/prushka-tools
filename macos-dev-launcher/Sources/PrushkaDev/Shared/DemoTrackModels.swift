@@ -58,3 +58,47 @@ struct DemoTracksResponse: Codable, Sendable {
     var tracks: [DemoTrack]
     var note: String?
 }
+
+/// Text form of lane levels for the editable fields next to the sliders.
+enum DemoLevel {
+    /// Volume 0…1 as a whole percent, e.g. "75%".
+    static func volumeText(_ value: Double) -> String {
+        "\(Int((value * 100).rounded()))%"
+    }
+
+    /// Parses "75", "75%" or "75.5" into 0…1. Nil when not a number.
+    static func parseVolume(_ text: String) -> Double? {
+        let cleaned = text
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespaces)
+        guard let percent = Double(cleaned), percent.isFinite else { return nil }
+        return min(100, max(0, percent)) / 100
+    }
+
+    /// Pan −1…1 as "C", "L30" or "R30".
+    static func panText(_ value: Double) -> String {
+        let percent = Int((abs(value) * 100).rounded())
+        if percent == 0 { return "C" }
+        return value < 0 ? "L\(percent)" : "R\(percent)"
+    }
+
+    /// Parses "C", "L30", "R30", "-30" or "30" (percent, negative is left) into −1…1.
+    static func parsePan(_ text: String) -> Double? {
+        let cleaned = text.uppercased()
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespaces)
+        if cleaned == "C" || cleaned == "0" { return 0 }
+        var sign = 1.0
+        var number = Substring(cleaned)
+        if number.hasPrefix("L") {
+            sign = -1
+            number = number.dropFirst()
+        } else if number.hasPrefix("R") {
+            number = number.dropFirst()
+        }
+        guard let percent = Double(number.trimmingCharacters(in: .whitespaces)), percent.isFinite else { return nil }
+        return min(1, max(-1, sign * percent / 100))
+    }
+}

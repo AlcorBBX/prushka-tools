@@ -143,4 +143,23 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(change["instrument"] as? String, "guitar-nylon")
         XCTAssertNil(change["pan"])
     }
+
+    func testLevelTextParsing() {
+        XCTAssertEqual(DemoLevel.volumeText(0.75), "75%")
+        XCTAssertEqual(DemoLevel.parseVolume("90"), 0.9)
+        XCTAssertEqual(DemoLevel.parseVolume(" 55 % "), 0.55)
+        XCTAssertEqual(DemoLevel.parseVolume("150"), 1)
+        XCTAssertEqual(DemoLevel.parseVolume("12,5"), 0.125)
+        XCTAssertNil(DemoLevel.parseVolume("loud"))
+
+        XCTAssertEqual(DemoLevel.panText(0), "C")
+        XCTAssertEqual(DemoLevel.panText(-0.3), "L30")
+        XCTAssertEqual(DemoLevel.panText(0.25), "R25")
+        XCTAssertEqual(DemoLevel.parsePan("c"), 0)
+        XCTAssertEqual(DemoLevel.parsePan("L30"), -0.3)
+        XCTAssertEqual(DemoLevel.parsePan("r 40"), 0.4)
+        XCTAssertEqual(DemoLevel.parsePan("-20"), -0.2)
+        XCTAssertEqual(DemoLevel.parsePan("R250"), 1)
+        XCTAssertNil(DemoLevel.parsePan("left"))
+    }
 }

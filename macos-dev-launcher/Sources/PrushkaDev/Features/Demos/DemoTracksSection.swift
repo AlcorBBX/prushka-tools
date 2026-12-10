@@ -94,11 +94,15 @@ struct DemoTrackRow: View {
             HStack(spacing: 14) {
                 slider(
                     "Volume", value: $track.volume, range: 0...1,
-                    label: "\(Int((track.volume * 100).rounded()))%"
+                    format: DemoLevel.volumeText, parse: DemoLevel.parseVolume
                 )
-                slider("Pan", value: $track.pan, range: -1...1, label: panLabel)
-                    .frame(maxWidth: 220)
-                    .onTapGesture(count: 2) { track.pan = 0 }
+                .help("Volume in percent. Type a number, e.g. 75.")
+                slider(
+                    "Pan", value: $track.pan, range: -1...1,
+                    format: DemoLevel.panText, parse: DemoLevel.parsePan
+                )
+                .frame(maxWidth: 240)
+                .help("Type C, L30 or R30 (or -30 / 30).")
             }
             .disabled(removed)
         }
@@ -137,13 +141,13 @@ struct DemoTrackRow: View {
         }
     }
 
-    private var panLabel: String {
-        let percent = Int((abs(track.pan) * 100).rounded())
-        if percent == 0 { return "C" }
-        return track.pan < 0 ? "L\(percent)" : "R\(percent)"
-    }
-
-    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, label: String) -> some View {
+    private func slider(
+        _ title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        format: @escaping (Double) -> String,
+        parse: @escaping (String) -> Double?
+    ) -> some View {
         HStack(spacing: 6) {
             Text(title)
                 .font(.caption)
@@ -152,10 +156,7 @@ struct DemoTrackRow: View {
             Slider(value: value, in: range)
                 .controlSize(.small)
                 .accessibilityLabel(title)
-            Text(label)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .trailing)
+            DemoLevelField(title: title, value: value, format: format, parse: parse)
         }
     }
 
