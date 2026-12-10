@@ -353,6 +353,90 @@ const tools = [
   { name: "prushka_tool_output", description: "Output of the last tool run.", inputSchema: obj(), handler: () => call("GET", "/v1/tools/output") },
   { name: "prushka_tool_cancel", description: "Cancel the running tool.", inputSchema: obj(), handler: () => call("POST", "/v1/tools/cancel") },
 
+  // Demos (bundled demo songs; same operations as the launcher's Demos section)
+  {
+    name: "prushka_demos",
+    description:
+      "List bundled demo songs with catalog card (title/artist/tags), fill config, cover, file sync state and issues[]. Pass id for one demo; that also opens it in the Demos section.",
+    inputSchema: obj({ id: { type: "string", description: "Demo slug, e.g. man-in-the-box." } }),
+    handler: (a) => call("GET", a.id ? `/v1/demos/${seg(a.id)}` : "/v1/demos"),
+  },
+  {
+    name: "prushka_demo_create",
+    description:
+      "Create a demo: config, empty project in both asset dirs, catalog card, import. Then (import=true, default) downloads the tab and fills lyrics/arrangement. Lyric timing is source-lyrics.",
+    inputSchema: obj(
+      {
+        id: { type: "string", description: "Lowercase slug (a-z, 0-9, dashes)." },
+        songId: { type: "number", description: "Tab source song id." },
+        title: { type: "string" },
+        artist: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+        album: { type: "string" },
+        key: { type: "string", description: "e.g. 'D minor'." },
+        tempo: { type: "number" },
+        import: { type: "boolean", default: true, description: "Download the tab and fill right after creating." },
+        ...waitProps,
+      },
+      ["id", "songId", "title", "artist"],
+    ),
+    handler: (a) => {
+      const { wait, timeout, ...body } = a;
+      return act("POST", "/v1/demos", body, { wait, timeout });
+    },
+  },
+  {
+    name: "prushka_demo_save",
+    description:
+      "Update a demo. catalog: {title, artist, tags}. config: fill-config fields to merge (e.g. songId, lyricTiming, keepLyricsDraft, indexes, meta {album, key, tempo}). Title/artist/album/key go into the project files at once; tempo and track choices apply on the next fill. Refused (409) while the user has unsaved edits in the Demos form.",
+    inputSchema: obj(
+      {
+        id: { type: "string" },
+        catalog: { type: "object" },
+        config: { type: "object" },
+        ...waitProps,
+      },
+      ["id"],
+    ),
+    handler: (a) => {
+      const body = {};
+      if (a.catalog) body.catalog = a.catalog;
+      if (a.config) body.config = a.config;
+      return act("POST", `/v1/demos/${seg(a.id)}/save`, body, a);
+    },
+  },
+  {
+    name: "prushka_demo_cover",
+    description: "Set a demo's cover from an image file (absolute path): square crop, 144/320/512/640 px WebP. Warns when the source is under 640 px.",
+    inputSchema: obj({ id: { type: "string" }, file: { type: "string", description: "Absolute path to png/jpg/webp/heic/tiff/gif/bmp." }, ...waitProps }, ["id", "file"]),
+    handler: (a) => act("POST", `/v1/demos/${seg(a.id)}/cover`, { file: a.file }, a),
+  },
+  {
+    name: "prushka_demo_import",
+    description:
+      "Tab import step for a demo: fetch (download tab to cache; force re-downloads), fill (rebuild lyrics/arrangement from the saved config; download=true fetches first), notes (rebuild karaoke notes from Lead Vocals), mirror (copy the web asset to packages/demo-songs). Returns the step log.",
+    inputSchema: obj(
+      {
+        id: { type: "string" },
+        step: { type: "string", enum: ["fetch", "fill", "notes", "mirror"] },
+        force: { type: "boolean", description: "fetch only." },
+        download: { type: "boolean", description: "fill only." },
+        ...waitProps,
+      },
+      ["id", "step"],
+    ),
+    handler: (a) => {
+      const body = a.step === "fetch" ? { force: a.force ?? false } : a.step === "fill" ? { download: a.download ?? false } : {};
+      return act("POST", `/v1/demos/${seg(a.id)}/${a.step}`, body, a);
+    },
+  },
+  {
+    name: "prushka_demo_delete",
+    description: "Delete a demo from the catalog, both asset dirs, imports, fill config and covers. Irreversible outside git; only on the user's explicit request. Requires confirmed=true.",
+    inputSchema: obj({ id: { type: "string" }, confirmed: { type: "boolean" }, ...waitProps }, ["id", "confirmed"]),
+    handler: (a) => act("POST", `/v1/demos/${seg(a.id)}/delete`, { confirmed: a.confirmed === true }, a),
+  },
+
   // Logs + jobs
   {
     name: "prushka_logs",

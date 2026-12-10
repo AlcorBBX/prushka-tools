@@ -13,6 +13,7 @@ struct DemoActionsBar: View {
         VStack(alignment: .leading, spacing: 14) {
             if !store.isNew {
                 importCard
+                    .agentTarget("demo-import")
             }
             HStack(spacing: 10) {
                 primaryButton(store.isNew ? "Create & import" : "Save", enabled: idle && store.isDirty) {

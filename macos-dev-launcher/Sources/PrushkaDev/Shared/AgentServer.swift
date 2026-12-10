@@ -72,6 +72,7 @@ public final class AgentCoordinator {
 
     private var model: LauncherModel?
     private var audio: AudioQaStore?
+    private var demos: DemoStore?
     private var server: AgentServer?
     private var token = ""
     private var boundRoot: URL?
@@ -84,15 +85,16 @@ public final class AgentCoordinator {
     public init() {}
 
     /// Re-points the endpoint file at the active workspace after a switch.
-    public func rebind(model: LauncherModel, audio: AudioQaStore) async {
+    public func rebind(model: LauncherModel, audio: AudioQaStore, demos: DemoStore) async {
         stop()
-        await start(model: model, audio: audio)
+        await start(model: model, audio: audio, demos: demos)
     }
 
-    public func start(model: LauncherModel, audio: AudioQaStore) async {
+    public func start(model: LauncherModel, audio: AudioQaStore, demos: DemoStore) async {
         guard server == nil, model.rootIsValid else { return }
         self.model = model
         self.audio = audio
+        self.demos = demos
         token = AgentToken.make()
         let server = AgentServer { [weak self] request in
             guard let self else {
@@ -180,12 +182,15 @@ public final class AgentCoordinator {
                     "error": .string("\(needed.title) is not available in workspace \(model.workspaceName)."),
                 ]))
             }
+            if command.requiredSection == .demos, command.startsJob, let blocker = demos?.agentBlocker {
+                return AgentHTTPResponse.json(409, .object(["error": .string(blocker)]))
+            }
             beginControl(held: sessionHeld)
             follow(command)
             if command.startsJob {
                 return enqueue(command, model: model, audio: audio)
             }
-            let response = await AgentExecutor.run(command, model: model, audio: audio)
+            let response = await execute(command, model: model, audio: audio)
             settleControl()
             return response
         }
@@ -206,7 +211,7 @@ public final class AgentCoordinator {
         let created = AgentJob(id: id, kind: command.kind, state: "running", error: nil, result: nil)
         jobs[id] = created
         Task { @MainActor in
-            let response = await AgentExecutor.run(command, model: model, audio: audio)
+            let response = await self.execute(command, model: model, audio: audio)
             var finished = self.jobs[id] ?? created
             finished.state = response.status >= 400 ? "failed" : "succeeded"
             finished.result = response.body
@@ -224,6 +229,16 @@ public final class AgentCoordinator {
             "kind": .string(command.kind),
             "state": .string("running"),
         ]))
+    }
+
+    private func execute(_ command: AgentCommand, model: LauncherModel, audio: AudioQaStore) async -> AgentHTTPResponse {
+        if command.requiredSection == .demos {
+            guard let demos else {
+                return AgentHTTPResponse.json(500, .object(["error": .string("Demos are not attached.")]))
+            }
+            return await AgentDemoExecutor.run(command, model: model, demos: demos)
+        }
+        return await AgentExecutor.run(command, model: model, audio: audio)
     }
 
     private var workIsRunning: Bool {
@@ -303,6 +318,7 @@ public final class AgentCoordinator {
             return running.id
         }
         if audio.running { return "audio-qa" }
+        if demos?.busy != nil { return "demos" }
         if model.gitBusy || model.gitGenerating { return "git" }
         if !model.busyIDs.isEmpty { return "process" }
         if model.qualityRuns.values.contains(where: \.isRunning) { return "check" }

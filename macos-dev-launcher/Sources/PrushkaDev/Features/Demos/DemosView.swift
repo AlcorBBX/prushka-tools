@@ -19,6 +19,7 @@ struct DemosView: View {
                     HStack(alignment: .top, spacing: 20) {
                         DemoListView(onOpen: open)
                             .frame(width: 250)
+                            .agentTarget("demos")
                         editor(env: env)
                     }
                 } else if showsEditor && store.hasEditor {
@@ -58,6 +59,7 @@ struct DemosView: View {
         if store.hasEditor {
             DemoEditorView(env: env)
                 .id(store.isNew ? "new" : (store.selectedID ?? ""))
+                .agentTarget("demo-editor")
         } else {
             GroupedCard {
                 Text(store.loaded ? "Pick a demo, or create a new one." : "Loading demos…")

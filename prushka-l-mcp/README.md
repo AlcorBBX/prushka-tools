@@ -1,6 +1,6 @@
 # Prushka L MCP
 
-Part of [`prushka-tools`](../README.md). A stdio [MCP](https://modelcontextprotocol.io) server that lets any agent (Claude Code, Cursor, Claude Desktop…) trigger and drive [Prushka L](../macos-dev-launcher/) from **any directory**: open the app, start/stop services, run checks, git, registry tools, logs and Audio QA.
+Part of [`prushka-tools`](../README.md). A stdio [MCP](https://modelcontextprotocol.io) server that lets any agent (Claude Code, Cursor, Claude Desktop…) trigger and drive [Prushka L](../macos-dev-launcher/) from **any directory**: open the app, start/stop services, run checks, git, demo songs, registry tools, logs and Audio QA.
 
 It is a thin bridge over the launcher's existing local agent API (`127.0.0.1`, bearer token). No dependencies; Node 18+.
 
@@ -47,6 +47,7 @@ Use an absolute `node` path if the client does not inherit your shell `PATH`.
 | `prushka_checks`, `prushka_check_run`, `prushka_check`, `prushka_check_cancel` | Quality checks. |
 | `prushka_git_status`, `prushka_git_select`, `prushka_git_refresh`, `prushka_git_stage`, `prushka_git_message`, `prushka_git_commit`, `prushka_git_push` | Git (commit/push need `confirmed: true`). |
 | `prushka_tools`, `prushka_tool_run`, `prushka_tool_output`, `prushka_tool_cancel` | Registry one-shot tools. |
+| `prushka_demos`, `prushka_demo_create`, `prushka_demo_save`, `prushka_demo_cover`, `prushka_demo_import`, `prushka_demo_delete` | Bundled demo songs via the Demos section: list/get, create, edit catalog card and fill config, cover from an image file, tab fetch/fill/notes/mirror, delete (`confirmed`). Writes return `409` while the user has unsaved edits in the Demos form. |
 | `prushka_logs`, `prushka_job`, `prushka_control` | Logs, jobs, the "agent is using the app" banner. |
 | `prushka_request` | Raw `GET`/`POST` to any `/v1/` path (e.g. Audio QA). |
 

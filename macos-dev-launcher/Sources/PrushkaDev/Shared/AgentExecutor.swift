@@ -180,6 +180,9 @@ enum AgentExecutor {
         case .audioCancel:
             audio.cancel()
             return AgentHTTPResponse.json(200, .object(["state": .string("cancel-requested")]))
+        case .demos, .demo, .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes,
+             .demoMirror, .deleteDemo:
+            return AgentHTTPResponse.json(500, .object(["error": .string("Demos are served by AgentDemoExecutor.")]))
         case .control:
             return AgentHTTPResponse.json(500, .object(["error": .string("Control is served by the coordinator.")]))
         case .job, .jobs:

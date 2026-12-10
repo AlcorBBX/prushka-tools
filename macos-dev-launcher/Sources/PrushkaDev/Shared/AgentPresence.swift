@@ -128,6 +128,26 @@ enum AgentPresence {
         case .audioCancel:
             revealAudio(audio, root: model.validatedRoot, screen: .runner)
             return go(.audioQa, token: token, action: "Cancel", targetID: "audio-cancel")
+        case .demos:
+            return go(.demos, token: token, action: "Demos", targetID: "demos")
+        case .demo(let id):
+            return go(.demos, token: token, action: "Open \(id)", targetID: "demo-editor")
+        case .createDemo(let id, _, _):
+            return go(.demos, token: token, action: "Create \(id)", targetID: "demo-editor")
+        case .saveDemo(let id, _):
+            return go(.demos, token: token, action: "Save \(id)", targetID: "demo-editor")
+        case .demoCover(let id, _):
+            return go(.demos, token: token, action: "Cover for \(id)", targetID: "demo-cover")
+        case .demoFetch(let id, _):
+            return go(.demos, token: token, action: "Download tab for \(id)", targetID: "demo-import")
+        case .demoFill(let id, _):
+            return go(.demos, token: token, action: "Fill \(id)", targetID: "demo-import")
+        case .demoNotes(let id):
+            return go(.demos, token: token, action: "Notes from lead for \(id)", targetID: "demo-import")
+        case .demoMirror(let id):
+            return go(.demos, token: token, action: "Sync package copy of \(id)", targetID: "demo-import")
+        case .deleteDemo(let id):
+            return go(.demos, token: token, action: "Delete \(id)", targetID: "demo-editor")
         case .control, .job, .jobs:
             return stay(model, token: token, action: "Agent", targetID: "")
         }

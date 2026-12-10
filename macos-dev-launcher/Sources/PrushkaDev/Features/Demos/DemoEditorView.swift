@@ -12,6 +12,7 @@ struct DemoEditorView: View {
         VStack(alignment: .leading, spacing: 18) {
             header
             DemoCoverWell(env: env)
+                .agentTarget("demo-cover")
 
             section("Catalog card") {
                 if store.isNew {

@@ -17,12 +17,12 @@ struct PrushkaDevApp: App {
                 .environment(agent)
                 .task {
                     await model.bootstrap()
-                    await agent.start(model: model, audio: audio)
+                    await agent.start(model: model, audio: audio, demos: demos)
                 }
                 .onChange(of: model.workspaceRevision) { _, _ in
                     audio.reset()
                     demos.reset()
-                    Task { await agent.rebind(model: model, audio: audio) }
+                    Task { await agent.rebind(model: model, audio: audio, demos: demos) }
                 }
                 .frame(minWidth: 520, minHeight: 540)
         }

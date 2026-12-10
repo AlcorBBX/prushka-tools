@@ -179,6 +179,78 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual((accepted as? HTTPURLResponse)?.statusCode, 200)
     }
 
+    func testDemoReadRoutes() {
+        let token = "secret"
+        XCTAssertEqual(route("GET", "/v1/demos", token: token), .command(.demos))
+        XCTAssertEqual(route("GET", "/v1/demos/man-in-the-box", token: token), .command(.demo(id: "man-in-the-box")))
+        XCTAssertEqual(route("GET", "/v1/demos/Bad_Id", token: token), .notFound)
+        XCTAssertEqual(route("GET", "/v1/demos/..", token: token), .notFound)
+        XCTAssertEqual(route("DELETE", "/v1/demos/creep", token: token), .notFound)
+        XCTAssertEqual(AgentCommand.demos.requiredSection, .demos)
+        XCTAssertFalse(AgentCommand.demos.startsJob)
+    }
+
+    func testDemoActionRoutes() {
+        let token = "secret"
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/fetch", token: token, body: #"{"force":true}"#),
+            .command(.demoFetch(id: "creep", force: true))
+        )
+        XCTAssertEqual(route("POST", "/v1/demos/creep/fill", token: token), .command(.demoFill(id: "creep", download: false)))
+        XCTAssertEqual(route("POST", "/v1/demos/creep/notes", token: token), .command(.demoNotes(id: "creep")))
+        XCTAssertEqual(route("POST", "/v1/demos/creep/mirror", token: token), .command(.demoMirror(id: "creep")))
+        XCTAssertEqual(route("POST", "/v1/demos/creep/delete", token: token), .badRequest("confirmed is required"))
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/delete", token: token, body: #"{"confirmed":true}"#),
+            .command(.deleteDemo(id: "creep"))
+        )
+        XCTAssertEqual(route("POST", "/v1/demos/creep/explode", token: token), .notFound)
+        XCTAssertTrue(AgentCommand.demoFill(id: "creep", download: true).startsJob)
+    }
+
+    func testDemoSaveKeepsOnlyCatalogAndConfig() {
+        let token = "secret"
+        let body = #"{"catalog":{"title":"Creep"},"config":{"songId":12},"extra":1}"#
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/save", token: token, body: body),
+            .command(.saveDemo(id: "creep", json: #"{"catalog":{"title":"Creep"},"config":{"songId":12}}"#))
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/save", token: token, body: #"{"title":"x"}"#),
+            .badRequest("catalog and/or config objects are required")
+        )
+    }
+
+    func testDemoCreateAndCoverValidation() {
+        let token = "secret"
+        XCTAssertEqual(
+            route("POST", "/v1/demos", token: token, body: #"{"id":"new-song","songId":1,"import":false}"#),
+            .command(.createDemo(id: "new-song", json: #"{"id":"new-song","songId":1}"#, importTab: false))
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos", token: token, body: #"{"id":"New Song"}"#),
+            .badRequest("id must be a lowercase slug like man-in-the-box")
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/cover", token: token, body: #"{"file":"/tmp/a/../cover.PNG"}"#),
+            .command(.demoCover(id: "creep", file: "/tmp/cover.PNG"))
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/cover", token: token, body: #"{"file":"cover.png"}"#),
+            .badRequest("file must be an absolute path to an image")
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/cover", token: token, body: #"{"file":"/etc/passwd"}"#),
+            .badRequest("file must be an image (png, jpg, webp, heic, tiff, gif, bmp)")
+        )
+    }
+
+    private func route(_ method: String, _ path: String, token: String, body: String = "") -> AgentDecision {
+        var value = request(method: method, path: path, token: token)
+        value.body = Data(body.utf8)
+        return AgentRouter.route(value, token: token)
+    }
+
     private func request(method: String, path: String, token: String? = nil) -> AgentRequest {
         var headers: [String: String] = [:]
         if let token {

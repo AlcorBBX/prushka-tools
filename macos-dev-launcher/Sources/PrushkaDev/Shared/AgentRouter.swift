@@ -42,6 +42,16 @@ enum AgentCommand: Equatable, Sendable {
     case audioSynthesize(scenario: String, out: String?)
     case audioSaveRegression(id: String)
     case audioCancel
+    case demos
+    case demo(id: String)
+    case createDemo(id: String, json: String, importTab: Bool)
+    case saveDemo(id: String, json: String)
+    case demoCover(id: String, file: String)
+    case demoFetch(id: String, force: Bool)
+    case demoFill(id: String, download: Bool)
+    case demoNotes(id: String)
+    case demoMirror(id: String)
+    case deleteDemo(id: String)
     case control(active: Bool)
     case job(id: String)
     case jobs
@@ -51,7 +61,8 @@ enum AgentCommand: Equatable, Sendable {
         case .startUnit, .stopUnit, .startDefault, .stopAll,
              .runCheck, .refreshGit, .selectGitRepo, .stageGit, .unstageGit,
              .generateCommitMessage, .commit, .push, .runTool,
-             .audioRun, .audioSynthesize, .audioSaveRegression:
+             .audioRun, .audioSynthesize, .audioSaveRegression,
+             .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes, .demoMirror, .deleteDemo:
             return true
         default:
             return false
@@ -75,6 +86,9 @@ enum AgentCommand: Equatable, Sendable {
         case .audioScenarios, .audioRuns, .audioLatest, .audioRunFile, .audioRun,
              .audioSynthesize, .audioSaveRegression, .audioCancel:
             return .audioQa
+        case .demos, .demo, .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes,
+             .demoMirror, .deleteDemo:
+            return .demos
         case .catalog, .control, .job, .jobs:
             return nil
         }
@@ -98,6 +112,14 @@ enum AgentCommand: Equatable, Sendable {
         case .audioRun: "audio-qa.run"
         case .audioSynthesize: "audio-qa.synthesize"
         case .audioSaveRegression: "audio-qa.save-regression"
+        case .createDemo(let id, _, _): "demo.create.\(id)"
+        case .saveDemo(let id, _): "demo.save.\(id)"
+        case .demoCover(let id, _): "demo.cover.\(id)"
+        case .demoFetch(let id, _): "demo.fetch.\(id)"
+        case .demoFill(let id, _): "demo.fill.\(id)"
+        case .demoNotes(let id): "demo.notes.\(id)"
+        case .demoMirror(let id): "demo.mirror.\(id)"
+        case .deleteDemo(let id): "demo.delete.\(id)"
         default: "query"
         }
     }
@@ -211,12 +233,78 @@ enum AgentRouter {
             return requiredString(request, name: "id") { .audioSaveRegression(id: $0) }
         }
         if method == "POST" && parts == ["audio-qa", "cancel"] { return .command(.audioCancel) }
+        if parts.first == "demos" { return demoRoute(method: method, parts: parts, request: request) }
         if method == "POST" && parts == ["control"] { return control(request) }
         if method == "GET" && parts == ["jobs"] { return .command(.jobs) }
         if method == "GET", parts.count == 2, parts[0] == "jobs" {
             return .command(.job(id: parts[1]))
         }
         return .notFound
+    }
+
+    private static let coverExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic", "tif", "tiff", "gif", "bmp"]
+
+    private static func demoRoute(method: String, parts: [String], request: AgentRequest) -> AgentDecision {
+        if parts == ["demos"] {
+            if method == "GET" { return .command(.demos) }
+            if method == "POST" { return createDemo(request) }
+            return .notFound
+        }
+        guard parts.count >= 2, DemoPaths.isSlug(parts[1]) else { return .notFound }
+        let id = parts[1]
+        if parts.count == 2 {
+            return method == "GET" ? .command(.demo(id: id)) : .notFound
+        }
+        guard parts.count == 3, method == "POST" else { return .notFound }
+        switch parts[2] {
+        case "save": return saveDemo(id: id, request)
+        case "cover": return demoCover(id: id, request)
+        case "fetch": return .command(.demoFetch(id: id, force: flag(request, name: "force") ?? false))
+        case "fill": return .command(.demoFill(id: id, download: flag(request, name: "download") ?? false))
+        case "notes": return .command(.demoNotes(id: id))
+        case "mirror": return .command(.demoMirror(id: id))
+        case "delete": return confirmed(request) { .deleteDemo(id: id) }
+        default: return .notFound
+        }
+    }
+
+    private static func createDemo(_ request: AgentRequest) -> AgentDecision {
+        guard var body = object(request), !body.isEmpty else { return .badRequest("JSON object required") }
+        guard let id = body["id"] as? String, DemoPaths.isSlug(id) else {
+            return .badRequest("id must be a lowercase slug like man-in-the-box")
+        }
+        let importTab = body.removeValue(forKey: "import") as? Bool ?? true
+        guard let json = encode(body) else { return .badRequest("JSON object required") }
+        return .command(.createDemo(id: id, json: json, importTab: importTab))
+    }
+
+    private static func saveDemo(id: String, _ request: AgentRequest) -> AgentDecision {
+        guard let body = object(request) else { return .badRequest("JSON object required") }
+        let patch = body.filter { $0.key == "catalog" || $0.key == "config" }
+        guard !patch.isEmpty, patch.values.allSatisfy({ $0 is [String: Any] }) else {
+            return .badRequest("catalog and/or config objects are required")
+        }
+        guard let json = encode(patch) else { return .badRequest("JSON object required") }
+        return .command(.saveDemo(id: id, json: json))
+    }
+
+    private static func demoCover(id: String, _ request: AgentRequest) -> AgentDecision {
+        guard let body = object(request) else { return .badRequest("JSON object required") }
+        guard let file = body["file"] as? String, file.hasPrefix("/") else {
+            return .badRequest("file must be an absolute path to an image")
+        }
+        let url = URL(fileURLWithPath: file).standardizedFileURL
+        guard coverExtensions.contains(url.pathExtension.lowercased()) else {
+            return .badRequest("file must be an image (png, jpg, webp, heic, tiff, gif, bmp)")
+        }
+        return .command(.demoCover(id: id, file: url.path))
+    }
+
+    private static func encode(_ object: [String: Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func control(_ request: AgentRequest) -> AgentDecision {

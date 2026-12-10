@@ -129,46 +129,59 @@ public final class DemoStore {
 
     // MARK: - Save / create / delete
 
-    func save(env: DemoEnv) async {
+    @discardableResult
+    func save(env: DemoEnv) async -> Bool {
         if let message = draft.validationError(isNew: isNew) {
             error = message
-            return
+            return false
         }
         error = nil
         if isNew {
-            await create(env: env)
-            return
+            return await create(env: env)
         }
-        guard let id = selectedID, let json = Self.json(draft.patch()) else { return }
-        guard await admin(["save", "--demo", id, "--json", json], env: env, label: "Saving") != nil else { return }
-        await reload(env: env)
-        notice = "Saved. Title, artist, album and key are in the site files now; tempo and track choices apply on the next fill."
+        guard let id = selectedID, let json = Self.json(draft.patch()) else { return false }
+        return await savePatch(id: id, json: json, env: env)
     }
 
-    private func create(env: DemoEnv) async {
-        guard let json = Self.json(draft.createPayload()) else { return }
-        let id = draft.slug.trimmed
-        guard await admin(["create", "--json", json], env: env, label: "Creating") != nil else { return }
-        let cover = pendingCover
+    func savePatch(id: String, json: String, env: DemoEnv) async -> Bool {
+        guard await admin(["save", "--demo", id, "--json", json], env: env, label: "Saving") != nil else { return false }
+        await reload(env: env)
+        notice = "Saved. Title, artist, album and key are in the site files now; tempo and track choices apply on the next fill."
+        return true
+    }
+
+    private func create(env: DemoEnv) async -> Bool {
+        guard let json = Self.json(draft.createPayload()) else { return false }
+        return await create(id: draft.slug.trimmed, json: json, cover: pendingCover, importTab: true, env: env)
+    }
+
+    func create(id: String, json: String, cover: URL?, importTab: Bool, env: DemoEnv) async -> Bool {
+        guard await admin(["create", "--json", json], env: env, label: "Creating") != nil else { return false }
         isNew = false
         selectedID = id
         pendingCover = nil
         await reload(env: env)
         select(id)
-        if let cover {
-            await applyCover(file: cover, env: env)
+        if let cover, !(await applyCover(file: cover, env: env)) {
+            return false
         }
-        await fill(download: true, env: env)
+        guard importTab else {
+            notice = "Created \(id). Run Fill to import lyrics and arrangement from the tab."
+            return true
+        }
+        return await fill(download: true, env: env)
     }
 
-    func delete(env: DemoEnv) async {
-        guard let id = selectedID else { return }
+    @discardableResult
+    func delete(env: DemoEnv) async -> Bool {
+        guard let id = selectedID else { return false }
         confirmingDelete = false
-        guard await admin(["delete", "--demo", id, "--confirm"], env: env, label: "Deleting") != nil else { return }
+        guard await admin(["delete", "--demo", id, "--confirm"], env: env, label: "Deleting") != nil else { return false }
         selectedID = nil
         await reload(env: env)
         select(demos.first?.id)
         notice = "Deleted \(id) from the catalog, assets, imports and covers."
+        return true
     }
 
     // MARK: - Cover
@@ -191,14 +204,16 @@ public final class DemoStore {
         await setCover(file: file, env: env)
     }
 
-    private func applyCover(file: URL, env: DemoEnv) async {
-        guard let id = selectedID else { return }
+    @discardableResult
+    func applyCover(file: URL, env: DemoEnv) async -> Bool {
+        guard let id = selectedID else { return false }
         guard let output = await admin(["poster", "--demo", id, "--file", file.path], env: env, label: "Making cover") else {
-            return
+            return false
         }
         let response = decode(DemoSingleResponse.self, output)
         await reload(env: env)
         notice = response?.warning ?? "Cover saved in 4 sizes."
+        return true
     }
 
     static func imageFile(from pasteboard: NSPasteboard) -> URL? {
@@ -226,58 +241,68 @@ public final class DemoStore {
 
     // MARK: - Tab import
 
-    func fetch(force: Bool, env: DemoEnv) async {
+    @discardableResult
+    func fetch(force: Bool, env: DemoEnv) async -> Bool {
         guard let songID = Int(draft.songID.trimmed), songID > 0 else {
             error = "Song id must be a positive number."
-            return
+            return false
         }
         var arguments = ["node", "scripts/fetch-tab-source.mjs", "--song", String(songID)]
         if force { arguments.append("--force") }
-        guard await stream(arguments, env: env, title: "Download tab \(songID)") else { return }
+        guard await stream(arguments, env: env, title: "Download tab \(songID)") else { return false }
         await reload(env: env)
+        notice = "Tab \(songID) is in the local cache."
+        return true
     }
 
     /// Imports arrangement (and lyrics, per lyric timing) from the cached tab, then mirrors the asset.
-    func fill(download: Bool, env: DemoEnv) async {
-        guard let id = selectedID else { return }
+    @discardableResult
+    func fill(download: Bool, env: DemoEnv) async -> Bool {
+        guard let id = selectedID else { return false }
         if isDirty {
             error = "Save your changes first: fill reads the saved settings."
-            return
+            return false
         }
         var arguments = ["node", "scripts/fill-demo.mjs", "--demo", id]
         if download { arguments.append("--fetch") }
-        guard await stream(arguments, env: env, title: "Fill \(id)") else { return }
-        await mirror(id: id, env: env)
+        guard await stream(arguments, env: env, title: "Fill \(id)") else { return false }
+        guard await mirror(id: id, env: env) else { return false }
         notice = "Filled from the tab. Check it in the editor; once lyrics look right, set lyric timing to Keep current."
+        return true
     }
 
-    func notesFromLead(env: DemoEnv) async {
-        guard let id = selectedID else { return }
+    @discardableResult
+    func notesFromLead(env: DemoEnv) async -> Bool {
+        guard let id = selectedID else { return false }
         let arguments = ["node", "scripts/rebuild-demo-notes-from-lead.mjs", "--demo", id]
-        guard await stream(arguments, env: env, title: "Notes from lead \(id)") else { return }
-        await mirror(id: id, env: env)
+        guard await stream(arguments, env: env, title: "Notes from lead \(id)") else { return false }
+        guard await mirror(id: id, env: env) else { return false }
         notice = "Karaoke notes rebuilt from Lead Vocals."
+        return true
     }
 
-    func syncPackageCopy(env: DemoEnv) async {
-        guard let id = selectedID else { return }
-        await mirror(id: id, env: env)
+    @discardableResult
+    func syncPackageCopy(env: DemoEnv) async -> Bool {
+        guard let id = selectedID else { return false }
+        guard await mirror(id: id, env: env) else { return false }
         notice = "Package copy updated."
+        return true
     }
 
     func cancel() {
         process?.terminate()
     }
 
-    private func mirror(id: String, env: DemoEnv) async {
-        _ = await admin(["mirror", "--demo", id], env: env, label: "Syncing package copy")
+    private func mirror(id: String, env: DemoEnv) async -> Bool {
+        let ok = await admin(["mirror", "--demo", id], env: env, label: "Syncing package copy") != nil
         await reload(env: env)
+        return ok
     }
 
     // MARK: - Process plumbing
 
     /// Runs `demo-admin.mjs` and returns its stdout JSON on success.
-    private func admin(_ arguments: [String], env: DemoEnv, label: String? = nil, quiet: Bool = false) async -> String? {
+    func admin(_ arguments: [String], env: DemoEnv, label: String? = nil, quiet: Bool = false) async -> String? {
         guard busy == nil || quiet else {
             error = "Wait for \(busy ?? "the current task") to finish."
             return nil
