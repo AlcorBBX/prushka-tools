@@ -7,6 +7,7 @@ Companion tooling for a local [Prushka](https://github.com/AlcorBBX) checkout. T
 | Path | What it is |
 | --- | --- |
 | [`macos-dev-launcher/`](./macos-dev-launcher/) | **Prushka L** — macOS SwiftUI launcher (start/stop services, tab-source tools, logs) |
+| [`prushka-l-mcp/`](./prushka-l-mcp/) | Global MCP server that opens and drives Prushka L from any agent / directory |
 
 More tools may land here later; each subdirectory should keep its own README for build/run details.
 
