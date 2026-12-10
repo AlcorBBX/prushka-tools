@@ -177,6 +177,12 @@ public final class AgentCoordinator {
             default:
                 break
             }
+            if let needed = command.requiredSection, !model.supports(needed), model.isProbing {
+                // Sections appear once the workspace probe finishes (a few seconds after launch).
+                return AgentHTTPResponse.json(503, .object([
+                    "error": .string("Workspace \(model.workspaceName) is still loading; retry in a few seconds."),
+                ]))
+            }
             if let needed = command.requiredSection, !model.supports(needed) {
                 return AgentHTTPResponse.json(404, .object([
                     "error": .string("\(needed.title) is not available in workspace \(model.workspaceName)."),

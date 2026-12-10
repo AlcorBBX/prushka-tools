@@ -52,6 +52,8 @@ enum AgentCommand: Equatable, Sendable {
     case demoNotes(id: String)
     case demoMirror(id: String)
     case deleteDemo(id: String)
+    case demoTracks(id: String)
+    case saveDemoTracks(id: String, json: String)
     case control(active: Bool)
     case job(id: String)
     case jobs
@@ -62,7 +64,8 @@ enum AgentCommand: Equatable, Sendable {
              .runCheck, .refreshGit, .selectGitRepo, .stageGit, .unstageGit,
              .generateCommitMessage, .commit, .push, .runTool,
              .audioRun, .audioSynthesize, .audioSaveRegression,
-             .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes, .demoMirror, .deleteDemo:
+             .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes, .demoMirror, .deleteDemo,
+             .saveDemoTracks:
             return true
         default:
             return false
@@ -87,7 +90,7 @@ enum AgentCommand: Equatable, Sendable {
              .audioSynthesize, .audioSaveRegression, .audioCancel:
             return .audioQa
         case .demos, .demo, .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes,
-             .demoMirror, .deleteDemo:
+             .demoMirror, .deleteDemo, .demoTracks, .saveDemoTracks:
             return .demos
         case .catalog, .control, .job, .jobs:
             return nil
@@ -120,6 +123,7 @@ enum AgentCommand: Equatable, Sendable {
         case .demoNotes(let id): "demo.notes.\(id)"
         case .demoMirror(let id): "demo.mirror.\(id)"
         case .deleteDemo(let id): "demo.delete.\(id)"
+        case .saveDemoTracks(let id, _): "demo.tracks.\(id)"
         default: "query"
         }
     }
@@ -255,6 +259,11 @@ enum AgentRouter {
         if parts.count == 2 {
             return method == "GET" ? .command(.demo(id: id)) : .notFound
         }
+        if parts.count == 3, parts[2] == "tracks" {
+            if method == "GET" { return .command(.demoTracks(id: id)) }
+            if method == "POST" { return saveDemoTracks(id: id, request) }
+            return .notFound
+        }
         guard parts.count == 3, method == "POST" else { return .notFound }
         switch parts[2] {
         case "save": return saveDemo(id: id, request)
@@ -286,6 +295,14 @@ enum AgentRouter {
         }
         guard let json = encode(patch) else { return .badRequest("JSON object required") }
         return .command(.saveDemo(id: id, json: json))
+    }
+
+    private static func saveDemoTracks(id: String, _ request: AgentRequest) -> AgentDecision {
+        guard let body = object(request), let tracks = body["tracks"] as? [Any], !tracks.isEmpty,
+              tracks.allSatisfy({ ($0 as? [String: Any])?["id"] is String })
+        else { return .badRequest("tracks must be a non-empty array of {id, …changes}") }
+        guard let json = encode(["tracks": tracks]) else { return .badRequest("JSON object required") }
+        return .command(.saveDemoTracks(id: id, json: json))
     }
 
     private static func demoCover(id: String, _ request: AgentRequest) -> AgentDecision {

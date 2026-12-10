@@ -6,7 +6,7 @@ extension DemoStore {
     /// True when the form holds edits the user has not saved (a cover picked for a new demo counts).
     var hasUnsavedEdits: Bool {
         if isNew { return draft != DemoDraft.new() || pendingCover != nil }
-        return selected != nil && draft != baseline
+        return selected != nil && (draft != baseline || tracksDirty)
     }
 
     /// Why an agent command must wait, or nil when it can run.

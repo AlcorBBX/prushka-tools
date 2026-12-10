@@ -245,6 +245,22 @@ final class AgentRouterTests: XCTestCase {
         )
     }
 
+    func testDemoTrackRoutes() {
+        let token = "secret"
+        XCTAssertEqual(route("GET", "/v1/demos/creep/tracks", token: token), .command(.demoTracks(id: "creep")))
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/tracks", token: token, body: #"{"tracks":[{"id":"track-bass","muted":true}],"x":1}"#),
+            .command(.saveDemoTracks(id: "creep", json: #"{"tracks":[{"id":"track-bass","muted":true}]}"#))
+        )
+        XCTAssertEqual(
+            route("POST", "/v1/demos/creep/tracks", token: token, body: #"{"tracks":[{"muted":true}]}"#),
+            .badRequest("tracks must be a non-empty array of {id, …changes}")
+        )
+        XCTAssertEqual(route("DELETE", "/v1/demos/creep/tracks", token: token), .notFound)
+        XCTAssertTrue(AgentCommand.saveDemoTracks(id: "creep", json: "{}").startsJob)
+        XCTAssertFalse(AgentCommand.demoTracks(id: "creep").startsJob)
+    }
+
     private func route(_ method: String, _ path: String, token: String, body: String = "") -> AgentDecision {
         var value = request(method: method, path: path, token: token)
         value.body = Data(body.utf8)

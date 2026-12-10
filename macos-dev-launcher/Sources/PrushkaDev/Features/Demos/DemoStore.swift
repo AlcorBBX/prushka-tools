@@ -28,6 +28,13 @@ public final class DemoStore {
     /// Bumped when the cover files change, to reload the image.
     private(set) var coverRevision = 0
     var confirmingDelete = false
+    /// Saved lanes of the selected demo, and the editable copy.
+    var tracks: [DemoTrack] = []
+    var trackDraft: [DemoTrack] = []
+    /// Lanes marked for removal on the next Save.
+    var removedTracks: Set<String> = []
+    /// Demo the loaded lanes belong to.
+    var tracksDemoID: String?
 
     @ObservationIgnored private var process: ManagedProcess?
 
@@ -44,7 +51,7 @@ public final class DemoStore {
         }
     }
 
-    var isDirty: Bool { isNew || draft != baseline }
+    var isDirty: Bool { isNew || draft != baseline || tracksDirty }
     var hasEditor: Bool { isNew || selected != nil }
 
     /// Drops state that belongs to the previous workspace.
@@ -64,6 +71,7 @@ public final class DemoStore {
         notice = nil
         pendingCover = nil
         confirmingDelete = false
+        clearTracks()
     }
 
     // MARK: - Selection
@@ -79,6 +87,7 @@ public final class DemoStore {
             draft = DemoDraft(record: record)
             baseline = draft
         }
+        if tracksDemoID != id { clearTracks() } else { revertTracks() }
     }
 
     func startNew() {
@@ -86,6 +95,7 @@ public final class DemoStore {
         isNew = true
         draft = DemoDraft.new()
         baseline = draft
+        clearTracks()
         pendingCover = nil
         confirmingDelete = false
         error = nil
@@ -97,6 +107,7 @@ public final class DemoStore {
             startNew()
         } else {
             draft = baseline
+            revertTracks()
         }
     }
 
@@ -125,6 +136,7 @@ public final class DemoStore {
             select(demos.first?.id)
         }
         coverRevision &+= 1
+        if !isNew, selectedID != nil { await loadTracks(env: env) }
     }
 
     // MARK: - Save / create / delete
@@ -135,12 +147,19 @@ public final class DemoStore {
             error = message
             return false
         }
+        if !isNew, let message = trackValidationError {
+            error = message
+            return false
+        }
         error = nil
         if isNew {
             return await create(env: env)
         }
-        guard let id = selectedID, let json = Self.json(draft.patch()) else { return false }
-        return await savePatch(id: id, json: json, env: env)
+        guard let id = selectedID else { return false }
+        if draft != baseline {
+            guard let json = Self.json(draft.patch()), await savePatch(id: id, json: json, env: env) else { return false }
+        }
+        return await saveTracks(env: env)
     }
 
     func savePatch(id: String, json: String, env: DemoEnv) async -> Bool {

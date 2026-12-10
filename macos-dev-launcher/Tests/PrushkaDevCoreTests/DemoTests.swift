@@ -116,4 +116,31 @@ final class DemoTests: XCTestCase {
         board.writeObjects([file as NSURL])
         XCTAssertEqual(DemoStore.imageFile(from: board), file)
     }
+
+    func testTrackChangeListsOnlyEditedFields() throws {
+        let raw = """
+        {"demo":"creep","tracks":[{"id":"track-lead","kind":"instrumental","name":"Lead Guitar","muted":false,
+        "hidden":false,"volume":0.4,"pan":0,"arrangementKind":"guitar-tab","instrument":"guitar-electric",
+        "instruments":[{"id":"guitar-electric","label":"Electric clean"},{"id":"guitar-nylon","label":"Acoustic nylon"}],
+        "blocks":3,"removable":true}]}
+        """
+        let response = try JSONDecoder().decode(DemoTracksResponse.self, from: Data(raw.utf8))
+        let base = try XCTUnwrap(response.tracks.first)
+        XCTAssertEqual(base.kindLabel, "Guitar")
+        XCTAssertEqual(base.instrumentLabel, "Electric clean")
+        XCTAssertNil(base.change(from: base))
+
+        var edited = base
+        edited.name = " Solo "
+        edited.muted = true
+        edited.volume = 0.71234
+        edited.instrument = "guitar-nylon"
+        let change = try XCTUnwrap(edited.change(from: base))
+        XCTAssertEqual(change["id"] as? String, "track-lead")
+        XCTAssertEqual(change["name"] as? String, "Solo")
+        XCTAssertEqual(change["muted"] as? Bool, true)
+        XCTAssertEqual(change["volume"] as? Double, 0.712)
+        XCTAssertEqual(change["instrument"] as? String, "guitar-nylon")
+        XCTAssertNil(change["pan"])
+    }
 }

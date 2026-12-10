@@ -138,7 +138,17 @@ async function ensureEndpoint({ launch = AUTO_LAUNCH } = {}) {
 // ---------------------------------------------------------------------------
 // HTTP calls
 
+/** Calls the launcher; retries while it is still probing the workspace after launch (503). */
 async function call(method, path, body) {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const res = await callOnce(method, path, body);
+    if (res.status !== 503 || Date.now() >= deadline) return res;
+    await sleep(1000);
+  }
+}
+
+async function callOnce(method, path, body) {
   if (!path.startsWith("/v1/")) throw new Error("path must start with /v1/");
   const endpoint = await ensureEndpoint();
   const init = {
@@ -429,6 +439,39 @@ const tools = [
       const body = a.step === "fetch" ? { force: a.force ?? false } : a.step === "fill" ? { download: a.download ?? false } : {};
       return act("POST", `/v1/demos/${seg(a.id)}/${a.step}`, body, a);
     },
+  },
+  {
+    name: "prushka_demo_tracks",
+    description:
+      "A demo's tracks (lanes): without changes lists them (id, kind, name, muted, hidden, volume 0-1, pan -1..1, instrument and allowed instruments, removable). With changes edits them: [{id, name?, muted?, hidden?, volume?, pan?, instrument?, removed?}]. Edits go into both project copies and the fill config, so later fills keep them. Base lanes (audio, lyrics, notes, chords) cannot be removed.",
+    inputSchema: obj(
+      {
+        id: { type: "string", description: "Demo slug." },
+        changes: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Track id from the listing." },
+              name: { type: "string" },
+              muted: { type: "boolean" },
+              hidden: { type: "boolean" },
+              volume: { type: "number", minimum: 0, maximum: 1 },
+              pan: { type: "number", minimum: -1, maximum: 1 },
+              instrument: { type: "string", description: "One of the track's instruments[].id." },
+              removed: { type: "boolean" },
+            },
+            required: ["id"],
+          },
+        },
+        ...waitProps,
+      },
+      ["id"],
+    ),
+    handler: (a) =>
+      a.changes?.length
+        ? act("POST", `/v1/demos/${seg(a.id)}/tracks`, { tracks: a.changes }, a)
+        : call("GET", `/v1/demos/${seg(a.id)}/tracks`),
   },
   {
     name: "prushka_demo_delete",

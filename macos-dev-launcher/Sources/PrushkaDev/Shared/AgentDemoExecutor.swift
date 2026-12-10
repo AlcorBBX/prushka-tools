@@ -48,6 +48,17 @@ enum AgentDemoExecutor {
                 "deleted": .string(id),
                 "notice": demos.notice.map(JSONValue.string) ?? .null,
             ]))
+        case .demoTracks(let id):
+            guard let output = await demos.admin(["tracks", "--demo", id], env: env, quiet: true) else {
+                return failure(demos, status: 404)
+            }
+            if demos.agentBlocker == nil, demos.demos.contains(where: { $0.id == id }) || !demos.loaded {
+                _ = await demos.agentSelect(id: id, env: env)
+            }
+            return AgentHTTPResponse(status: 200, body: Data(output.utf8))
+        case .saveDemoTracks(let id, let json):
+            let ok = await demos.agentRun(id: id, env: env) { await $0.saveTracks(id: id, json: json, env: env) }
+            return await result(ok, id: id, demos: demos, env: env)
         default:
             return AgentHTTPResponse.json(404, .object(["error": .string("not a demo command")]))
         }

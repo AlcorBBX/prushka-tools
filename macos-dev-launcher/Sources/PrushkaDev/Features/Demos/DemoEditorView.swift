@@ -94,6 +94,11 @@ struct DemoEditorView: View {
                 .font(.system(size: 13, weight: .medium))
             }
 
+            if !store.isNew {
+                DemoTracksSection()
+                    .task(id: store.selectedID) { await store.loadTracks(env: env) }
+            }
+
             DemoActionsBar(env: env, forceDownload: $forceDownload, downloadOnFill: $downloadOnFill)
 
             if !store.log.isEmpty || store.busy != nil {

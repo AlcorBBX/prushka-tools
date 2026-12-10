@@ -148,6 +148,10 @@ enum AgentPresence {
             return go(.demos, token: token, action: "Sync package copy of \(id)", targetID: "demo-import")
         case .deleteDemo(let id):
             return go(.demos, token: token, action: "Delete \(id)", targetID: "demo-editor")
+        case .demoTracks(let id):
+            return go(.demos, token: token, action: "Tracks of \(id)", targetID: "demo-tracks")
+        case .saveDemoTracks(let id, _):
+            return go(.demos, token: token, action: "Edit tracks of \(id)", targetID: "demo-tracks")
         case .control, .job, .jobs:
             return stay(model, token: token, action: "Agent", targetID: "")
         }

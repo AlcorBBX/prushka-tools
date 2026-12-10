@@ -181,7 +181,7 @@ enum AgentExecutor {
             audio.cancel()
             return AgentHTTPResponse.json(200, .object(["state": .string("cancel-requested")]))
         case .demos, .demo, .createDemo, .saveDemo, .demoCover, .demoFetch, .demoFill, .demoNotes,
-             .demoMirror, .deleteDemo:
+             .demoMirror, .deleteDemo, .demoTracks, .saveDemoTracks:
             return AgentHTTPResponse.json(500, .object(["error": .string("Demos are served by AgentDemoExecutor.")]))
         case .control:
             return AgentHTTPResponse.json(500, .object(["error": .string("Control is served by the coordinator.")]))
