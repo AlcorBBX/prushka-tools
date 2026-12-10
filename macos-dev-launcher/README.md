@@ -2,7 +2,7 @@
 
 Part of [`prushka-tools`](../README.md) — the shared tooling tree that usually sits at `prushka/tools`.
 
-Local macOS control center for a [Prushka](https://github.com/AlcorBBX) checkout: start/stop web, desktop, mobile, API and stems workers, run tab-source demo tools, stage nested-repo changes, draft commit messages via Cursor `agent` or Claude Code `claude`, run embedded lazygit, and tail logs — without typing the same shell commands every day.
+Local macOS control center for a [Prushka](https://github.com/AlcorBBX) checkout: start/stop web, desktop, mobile, API and stems workers, manage bundled demo songs, stage nested-repo changes, draft commit messages via Cursor `agent` or Claude Code `claude`, run embedded lazygit, and tail logs — without typing the same shell commands every day.
 
 This package is **only the launcher**. It works with **workspaces**: any project folder you add. Each workspace is probed on open, and the sidebar shows only what it supports:
 
@@ -12,6 +12,7 @@ This package is **only the launcher**. It works with **workspaces**: any project
 | Tools | registry `tools` |
 | Checks | registry `jobs`, otherwise detected from `Package.swift` (swift build/test), `*.xcodeproj`, `package.json` scripts (pnpm/npm/yarn/bun by lockfile), `go.mod`, `Cargo.toml`, `Makefile`, `.husky/` |
 | Git | a `.git` at the root and/or nested repos up to two levels deep |
+| Demos | `front/apps/web/scripts/demo-admin.mjs` (Prushka only) |
 | Audio QA | `front/apps/web/src/features/audio-qa` (Prushka only) |
 
 Switch workspaces from the sidebar header or the **Workspace** menu (⌃⌘1–9, ⇧⌘O add, ⇧⌘R rescan). Services keep running in the background when you switch; in-app tool and check runs are stopped (with a confirm). Each workspace remembers its last section and git repo. Settings → Workspaces can add, scan a parent folder for projects, rename, and remove.
@@ -54,8 +55,9 @@ From a running app: **Settings → Rebuild & Relaunch** runs the same script, st
 2. Add workspaces from the sidebar header or **Settings → Workspaces** (on first launch the Prushka checkout around the app is added automatically), and pick the commit agent (Cursor or Claude Code; optional binary path when it is not on your login PATH; model — empty means `haiku` for Claude Code and `auto` for Cursor). Use **Rebuild & Relaunch** there after editing the launcher sources.
 3. **Services** — start/stop units, open local URLs, jump to logs.
 4. **Git** — pick the root or a nested repo, stage all or selected paths, generate a scoped Conventional Commit message with the selected agent (`agent -p` or `claude -p`), commit, push (no `--force`), or open **embedded lazygit** (SwiftTerm PTY sheet).
-5. **Tools** — tab-source fetch / fill / notes-from-lead with forms.
-6. **Logs** — tail `.run/logs/<unit>.log` for launcher-started processes.
+5. **Tools** — forms for registry `tools` (one-shot scripts with args). Prushka's registry has none: demo scripts live in **Demos**.
+6. **Demos** — every bundled demo with its cover: edit the catalog card (title, artist, tags), album / key / tempo, tab song id, lyric timing and track numbers; set the cover by drag and drop, ⌘V / Paste from the clipboard, or Choose…; download, fill and rebuild notes for one demo; create a new demo in one step (config, empty project, catalog entry, import, then tab import) or delete one everywhere. All file changes go through `front/apps/web/scripts/demo-admin.mjs`.
+7. **Logs** — tail `.run/logs/<unit>.log` for launcher-started processes.
 
 Status also discovers processes started outside the app (terminal, agents) via ports and cmdline fingerprints from `scripts/status.sh --json`.
 

@@ -47,6 +47,7 @@ enum LauncherTheme {
         case .checks: Color(red: 0.20, green: 0.72, blue: 0.48)
         case .git: Color(red: 0.93, green: 0.55, blue: 0.28)
         case .tools: Color(red: 0.58, green: 0.34, blue: 0.96)
+        case .demos: Color(red: 0.90, green: 0.32, blue: 0.56)
         case .logs: Color(red: 0.16, green: 0.70, blue: 0.78)
         case .audioQa: Color(red: 0.78, green: 0.48, blue: 0.18)
         case .settings: Color(red: 0.94, green: 0.38, blue: 0.30)

@@ -5,6 +5,7 @@ import SwiftUI
 struct PrushkaDevApp: App {
     @State private var model = LauncherModel()
     @State private var audio = AudioQaStore()
+    @State private var demos = DemoStore()
     @State private var agent = AgentCoordinator()
 
     var body: some Scene {
@@ -12,6 +13,7 @@ struct PrushkaDevApp: App {
             RootView()
                 .environment(model)
                 .environment(audio)
+                .environment(demos)
                 .environment(agent)
                 .task {
                     await model.bootstrap()
@@ -19,6 +21,7 @@ struct PrushkaDevApp: App {
                 }
                 .onChange(of: model.workspaceRevision) { _, _ in
                     audio.reset()
+                    demos.reset()
                     Task { await agent.rebind(model: model, audio: audio) }
                 }
                 .frame(minWidth: 520, minHeight: 540)

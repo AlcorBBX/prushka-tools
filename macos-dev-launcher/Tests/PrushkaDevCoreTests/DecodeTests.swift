@@ -51,7 +51,18 @@ final class DecodeTests: XCTestCase {
         let registry = try JSONDecoder().decode(RegistryFile.self, from: data)
         XCTAssertTrue(registry.units.contains { $0.id == "web-dev" })
         XCTAssertTrue(registry.units.contains { $0.id == "desktop-dev" })
-        let fetch = try XCTUnwrap(registry.tools.first { $0.id == "tab-source-fetch" })
+        XCTAssertTrue(registry.jobs.contains { $0.id == "typecheck" })
+    }
+
+    func testRegistryToolDecodes() throws {
+        let raw = """
+        {"version":1,"units":[],"tools":[{"id":"tab-source-fetch","shortTitle":"Fetch","label":"Tab source fetch",
+        "cwd":"front","command":["pnpm","tab-source:fetch","--"],
+        "args":[{"name":"song","flag":"--song","type":"number","required":true},
+                {"name":"force","flag":"--force","type":"boolean","default":false}]}]}
+        """
+        let registry = try JSONDecoder().decode(RegistryFile.self, from: Data(raw.utf8))
+        let fetch = try XCTUnwrap(registry.tools.first)
         XCTAssertEqual(fetch.args.first { $0.name == "force" }?.defaultBool, false)
         XCTAssertEqual(fetch.shortTitle, "Fetch")
     }

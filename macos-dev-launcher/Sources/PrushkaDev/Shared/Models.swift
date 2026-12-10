@@ -243,6 +243,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
     case checks
     case git
     case tools
+    case demos
     case logs
     case audioQa
     case settings
@@ -255,6 +256,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
         case .checks: "Checks"
         case .git: "Git"
         case .tools: "Tools"
+        case .demos: "Demos"
         case .logs: "Logs"
         case .audioQa: "Audio QA"
         case .settings: "Settings"
@@ -267,6 +269,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
         case .checks: "Lint, format, tests, and git hook scenarios"
         case .git: "Stage files, draft a commit message, embedded lazygit"
         case .tools: "Tab source and demo scripts"
+        case .demos: "Bundled demo songs: catalog card, cover, tab import"
         case .logs: "Output from units started here"
         case .audioQa: "Deterministic karaoke pitch scenarios"
         case .settings: "Workspaces, commit agent, and updates"
@@ -279,6 +282,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
         case .checks: "checkmark.seal.fill"
         case .git: "arrow.triangle.branch"
         case .tools: "wrench.and.screwdriver.fill"
+        case .demos: "music.note.list"
         case .logs: "text.alignleft"
         case .audioQa: "waveform"
         case .settings: "gearshape.fill"

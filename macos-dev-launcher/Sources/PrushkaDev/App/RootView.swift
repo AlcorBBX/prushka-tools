@@ -92,6 +92,8 @@ public struct RootView: View {
             GitView()
         case .tools:
             ToolsView()
+        case .demos:
+            DemosView()
         case .logs:
             LogsView()
         case .audioQa:

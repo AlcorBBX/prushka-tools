@@ -239,6 +239,10 @@ struct WorkspacesSettings: View {
                 )
                 CardDivider()
                 detail("Tools", profile.tools.isEmpty ? "None in registry" : profile.tools.map(\.shortTitle).joined(separator: ", "), ok: !profile.tools.isEmpty)
+                if profile.hasDemos {
+                    CardDivider()
+                    detail("Demos", "front/apps/web demo-admin", ok: true)
+                }
                 if profile.hasAudioQa {
                     CardDivider()
                     detail("Audio QA", "front/apps/web audio-qa", ok: true)

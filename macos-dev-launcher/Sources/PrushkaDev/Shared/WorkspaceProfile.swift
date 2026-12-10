@@ -8,6 +8,7 @@ import Foundation
 ///   package.json, go.mod, Cargo.toml, Makefile, `.husky/`.
 /// - Git: the root and nested repos (two levels deep).
 /// - Audio QA: the Prushka web audio-qa feature folder.
+/// - Demos: the Prushka web `scripts/demo-admin.mjs` CLI.
 struct WorkspaceProfile: Sendable, Equatable {
     var root: URL
     var registry: RegistryFile?
@@ -22,6 +23,7 @@ struct WorkspaceProfile: Sendable, Equatable {
     var tools: [RegistryTool] = []
     var gitRepos: [NestedGitRepo] = []
     var hasAudioQa = false
+    var hasDemos = false
     var stacks: [String] = []
 
     enum ChecksSource: String, Sendable {
@@ -60,6 +62,7 @@ struct WorkspaceProfile: Sendable, Equatable {
         case .git: !gitRepos.isEmpty
         case .tools: !tools.isEmpty
         case .audioQa: hasAudioQa
+        case .demos: hasDemos
         case .settings: true
         }
     }
@@ -108,6 +111,9 @@ struct WorkspaceProfile: Sendable, Equatable {
         if !tools.isEmpty {
             result.append("Tools \(tools.count)")
         }
+        if hasDemos {
+            result.append("Demos")
+        }
         if hasAudioQa {
             result.append("Audio QA")
         }
@@ -120,6 +126,7 @@ enum WorkspaceProbe {
     static let registryCandidates = ["scripts/registry.json", ".launcher/registry.json"]
     static let serviceScripts = ["up.sh", "down.sh", "status.sh"]
     static let audioQaMarker = "front/apps/web/src/features/audio-qa"
+    static let demosMarker = DemoPaths.script
 
     static func probe(root: URL) -> WorkspaceProfile {
         let root = root.standardizedFileURL
@@ -146,6 +153,9 @@ enum WorkspaceProbe {
         profile.gitRepos = GitCatalog.discover(root: root)
         profile.hasAudioQa = FileManager.default.fileExists(
             atPath: root.appendingPathComponent(audioQaMarker).path
+        )
+        profile.hasDemos = FileManager.default.fileExists(
+            atPath: root.appendingPathComponent(demosMarker).path
         )
         return profile
     }

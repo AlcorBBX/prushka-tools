@@ -352,9 +352,10 @@ struct SidebarColumn: View {
         case .checks: "2"
         case .git: "3"
         case .tools: "4"
-        case .logs: "5"
-        case .audioQa: "6"
-        case .settings: "7"
+        case .demos: "5"
+        case .logs: "6"
+        case .audioQa: "7"
+        case .settings: "8"
         }
     }
 }

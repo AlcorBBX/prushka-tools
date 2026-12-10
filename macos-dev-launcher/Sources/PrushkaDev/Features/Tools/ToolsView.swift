@@ -47,7 +47,7 @@ struct ToolsView: View {
     @ViewBuilder
     private var form: some View {
         if let tool = model.selectedTool {
-            let copy = ToolCopy.lookup(tool.id)
+            let copy = ToolCopy.lookup(tool)
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(copy.kicker)
                 GroupedCard {
@@ -57,7 +57,7 @@ struct ToolsView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         ForEach(tool.args) { arg in
-                            field(arg, toolID: tool.id)
+                            field(arg)
                         }
                         HStack(spacing: 10) {
                             if model.toolIsRunning(tool.id) {
@@ -134,8 +134,8 @@ struct ToolsView: View {
     }
 
     @ViewBuilder
-    private func field(_ arg: ToolArg, toolID: String) -> some View {
-        let copy = ToolCopy.field(toolID: toolID, arg: arg.name)
+    private func field(_ arg: ToolArg) -> some View {
+        let copy = ToolCopy.field(arg: arg)
         if arg.type == "boolean" {
             Toggle(isOn: flagBinding(arg)) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -270,47 +270,16 @@ private enum ToolCopy {
         var footnote: String
     }
 
-    static func lookup(_ id: String) -> ScreenCopy {
-        switch id {
-        case "tab-source-fetch":
-            ScreenCopy(
-                kicker: "Download",
-                summary: "Saves one song from the tab catalog into a local cache. The demo project stays unchanged until you fill it.",
-                footnote: "Song id is the catalog number, for example 9489. Force download replaces a copy that is already cached."
-            )
-        case "tab-source-fill":
-            ScreenCopy(
-                kicker: "Fill demo",
-                summary: "Builds a demo project from that cache: lyrics and arrangement land in the demo file for the slug you type.",
-                footnote: "Demo is the slug in front/apps/web/scripts/demos, for example rooster. Download first if you have not fetched this song yet."
-            )
-        case "demo-notes-from-lead":
-            ScreenCopy(
-                kicker: "Vocals",
-                summary: "Rebuilds karaoke notes from the Lead Vocals MIDI so each word sits on the pitch that is actually sung.",
-                footnote: "Use the same demo slug you just filled. After this, leave that demo’s lyric timing on keep so the next fill does not wipe it."
-            )
-        default:
-            ScreenCopy(
-                kicker: "Tool",
-                summary: "Runs a repository script.",
-                footnote: "Runs from the active workspace."
-            )
-        }
+    /// Copy for a registry tool. Tools are generic: the registry `label` heads the form.
+    static func lookup(_ tool: RegistryTool) -> ScreenCopy {
+        ScreenCopy(
+            kicker: tool.shortTitle,
+            summary: tool.label,
+            footnote: "Runs from the active workspace."
+        )
     }
 
-    static func field(toolID: String, arg: String) -> TextCopy {
-        switch (toolID, arg) {
-        case (_, "song"):
-            TextCopy(title: "Song id", hint: "Numeric id from the tab catalog.", placeholder: "9489")
-        case ("tab-source-fetch", "force"):
-            TextCopy(title: "Force download", hint: "Fetch again even when the cache already has this song.", placeholder: "")
-        case (_, "demo"):
-            TextCopy(title: "Demo", hint: "Slug of the demo config, not the song title.", placeholder: "rooster")
-        case ("tab-source-fill", "fetch"):
-            TextCopy(title: "Download first", hint: "Fetch the tab, then fill the demo in the same run.", placeholder: "")
-        default:
-            TextCopy(title: arg, hint: "", placeholder: arg)
-        }
+    static func field(arg: ToolArg) -> TextCopy {
+        TextCopy(title: arg.name, hint: arg.required ? "Required." : "", placeholder: arg.name)
     }
 }

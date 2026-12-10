@@ -192,7 +192,10 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(profile.gitRepos.contains { $0.id == "front" })
         XCTAssertTrue(profile.gitRepos.contains { $0.id == "tools" })
         XCTAssertEqual(profile.defaultUp, ["dev", "all"])
-        XCTAssertEqual(profile.tools.map(\.shortTitle), ["Fetch", "Fill", "Notes"])
+        // Demo scripts moved from registry tools to the Demos section.
+        XCTAssertTrue(profile.tools.isEmpty)
+        XCTAssertFalse(profile.supports(.tools))
+        XCTAssertTrue(profile.supports(.demos))
     }
 
     private func write(_ relative: String, _ text: String) throws {
