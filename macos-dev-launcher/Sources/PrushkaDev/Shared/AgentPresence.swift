@@ -109,13 +109,13 @@ enum AgentPresence {
             model.selectLog(id)
             return go(.logs, token: token, action: unitLabel(id, model), targetID: id)
         case .audioScenarios:
-            revealAudio(audio, root: model.validatedRoot, screen: .suites)
+            revealAudio(audio, root: model.validatedRoot, screen: .overview)
             return go(.audioQa, token: token, action: "Scenarios", targetID: "audio-suites")
         case .audioRuns, .audioLatest, .audioRunFile:
             revealAudio(audio, root: model.validatedRoot, screen: .results)
             return go(.audioQa, token: token, action: "Open run", targetID: "audio-results")
         case .audioRun(let scope, let suite, let scenario, let mode):
-            revealAudio(audio, root: model.validatedRoot, screen: .runner)
+            revealAudio(audio, root: model.validatedRoot, screen: .overview)
             audio.scope = scope
             if let suite { audio.selectedSuite = suite }
             return go(.audioQa, token: token, action: runLabel(scope: scope, suite: suite, scenario: scenario, mode: mode), targetID: "audio-run")
@@ -124,9 +124,10 @@ enum AgentPresence {
             return go(.audioQa, token: token, action: "Synthesize", targetID: "audio-builder")
         case .audioSaveRegression(let id):
             revealAudio(audio, root: model.validatedRoot, screen: .results)
+            audio.selectedResultID = id
             return go(.audioQa, token: token, action: "Save regression \(id)", targetID: "audio-save-\(id)")
         case .audioCancel:
-            revealAudio(audio, root: model.validatedRoot, screen: .runner)
+            revealAudio(audio, root: model.validatedRoot, screen: .overview)
             return go(.audioQa, token: token, action: "Cancel", targetID: "audio-cancel")
         case .demos:
             return go(.demos, token: token, action: "Demos", targetID: "demos")

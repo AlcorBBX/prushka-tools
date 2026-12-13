@@ -5,10 +5,14 @@ import Observation
 
 @MainActor
 @Observable
-public final class AudioQaStore {
+public final class AudioQaStore: ConsoleTextSource {
+    var consoleText: String { log }
     public init() {}
 
-    var screen: AudioQaScreen = .dashboard
+    var screen: AudioQaScreen = .overview
+    /// Scenario shown in the Results detail pane.
+    var selectedResultID: String?
+    var showsLog = false
     var log = ""
     var running = false
     var error: String?
@@ -44,7 +48,9 @@ public final class AudioQaStore {
     public func reset() {
         process?.terminate()
         process = nil
-        screen = .dashboard
+        screen = .overview
+        selectedResultID = nil
+        showsLog = false
         log = ""
         running = false
         error = nil
@@ -296,6 +302,7 @@ public final class AudioQaStore {
             log = output.combined
         }
         log = Self.trimPackageManagerTail(log)
+        var freshReport: AudioQaRunFile?
         if captureReport {
             let marker = "AUDIO_QA_REPORT "
             if let line = output.stdout.split(separator: "\n").last(where: { $0.hasPrefix(marker) }) {
@@ -303,26 +310,25 @@ public final class AudioQaStore {
                 let url = URL(fileURLWithPath: String(path))
                 report = Self.readReport(url)
                 reportURL = url
+                freshReport = report
+                selectedResultID = nil
             }
             reload(root: root)
         }
         if output.cancelled {
             error = "Cancelled."
         } else if output.code != 0 && error == nil {
-            error = Self.failureMessage(report: captureReport ? report : nil, code: output.code)
+            error = Self.failureMessage(report: freshReport, code: output.code)
         }
         return output.code
     }
 
-    private static func failureMessage(report: AudioQaRunFile?, code: Int32) -> String {
-        guard let report else {
-            return "Audio QA exited with code \(code)."
+    private static func failureMessage(report: AudioQaRunFile?, code: Int32) -> String? {
+        // Failed scenarios are shown by the report itself; only surface real tool errors.
+        if let report, report.failed > 0 {
+            return nil
         }
-        let names = report.scenarios.filter { !$0.passed }.map(\.id).joined(separator: ", ")
-        if names.isEmpty {
-            return "Audio QA exited with code \(code)."
-        }
-        return "\(report.passedCount) passed, \(report.failed) failed: \(names)."
+        return "Audio QA exited with code \(code)."
     }
 
     /// pnpm prints a recursive-run stack after a finished suite exits 1. The report line is the real result.

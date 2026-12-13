@@ -51,6 +51,16 @@ struct AudioQaScenarioFile: Decodable, Identifiable, Sendable {
     var wavPath: String?
 }
 
+extension AudioQaScenarioFile {
+    /// Scenario ids repeat across suites (a regression copy keeps its id), so key rows by both.
+    var key: String { "\(suite)/\(id)" }
+
+    /// Matches a full key, or a bare scenario id such as the one an agent passes.
+    func matches(_ selection: String?) -> Bool {
+        selection == key || selection == id
+    }
+}
+
 struct AudioQaSummaryFile: Decodable, Sendable {
     var maxAbsCents: Double
     var medianAbsCents: Double
@@ -76,6 +86,7 @@ struct AudioQaRunFile: Decodable, Sendable {
     var delta: AudioQaDeltaFile?
     var engine: String
     var failed: Int
+    var finishedAt: String?
     var id: String
     var passed: Bool
     var passedCount: Int
@@ -86,21 +97,25 @@ struct AudioQaRunFile: Decodable, Sendable {
 }
 
 enum AudioQaScreen: String, CaseIterable, Identifiable {
-    case dashboard
-    case builder
-    case suites
-    case runner
+    case overview
     case results
+    case builder
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .dashboard: "Dashboard"
-        case .builder: "Scenario Builder"
-        case .suites: "Test Suites"
-        case .runner: "Test Runner"
+        case .overview: "Overview"
         case .results: "Results"
+        case .builder: "Builder"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .overview: "square.grid.2x2"
+        case .results: "waveform.path.ecg"
+        case .builder: "slider.horizontal.3"
         }
     }
 }
