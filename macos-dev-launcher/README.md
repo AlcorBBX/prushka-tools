@@ -13,6 +13,7 @@ This package is **only the launcher**. It works with **workspaces**: any project
 | Checks | registry `jobs`, otherwise detected from `Package.swift` (swift build/test), `*.xcodeproj`, `package.json` scripts (pnpm/npm/yarn/bun by lockfile), `go.mod`, `Cargo.toml`, `Makefile`, `.husky/` |
 | Git | a `.git` at the root and/or nested repos up to two levels deep |
 | Demos | `front/apps/web/scripts/demo-admin.mjs` (Prushka only) |
+| Content | `front/promo/series` (Prushka only) |
 | Audio QA | `front/apps/web/src/features/audio-qa` (Prushka only) |
 
 Switch workspaces from the sidebar header or the **Workspace** menu (⌃⌘1–9, ⇧⌘O add, ⇧⌘R rescan). Services keep running in the background when you switch; in-app tool and check runs are stopped (with a confirm). Each workspace remembers its last section and git repo. Settings → Workspaces can add, scan a parent folder for projects, rename, and remove.
@@ -57,7 +58,10 @@ From a running app: **Settings → Rebuild & Relaunch** runs the same script, st
 4. **Git** — pick the root or a nested repo, stage all or selected paths, generate a scoped Conventional Commit message with the selected agent (`agent -p` or `claude -p`), commit, push (no `--force`), or open **embedded lazygit** (SwiftTerm PTY sheet).
 5. **Tools** — forms for registry `tools` (one-shot scripts with args). Prushka's registry has none: demo scripts live in **Demos**.
 6. **Demos** — every bundled demo with its cover: edit the catalog card (title, artist, tags), album / key / tempo, tab song id, lyric timing and track numbers; set the cover by drag and drop, ⌘V / Paste from the clipboard, or Choose…; download, fill and rebuild notes for one demo; create a new demo in one step (config, empty project, catalog entry, import, then tab import) or delete one everywhere. All file changes go through `front/apps/web/scripts/demo-admin.mjs`.
-7. **Logs** — tail `.run/logs/<unit>.log` for launcher-started processes.
+7. **Content** — release calendar of the promo videos in `front/promo/series`. Drag a video from **No date yet** onto a day to plan it on YouTube, TikTok, and Instagram; drag a chip to move it (the time of day is kept). Click a video to set a date and status per platform, copy its title / description / caption from `publish.json`, and open the upload page. The plan is saved in `front/promo/content-plan.json`; `publish.json` is never changed.
+   - The launcher does not talk to the platforms. Statuses are set by hand, and moving a video marked **Scheduled on platform** returns it to **Planned** with a reminder to change the date there too.
+   - **Sync to macOS Calendar** keeps releases in a separate **Prushka** calendar: planned releases remind an hour before and on time, scheduled ones on time. The sync is one-way, so change dates in the launcher, not in Calendar. Turning it off leaves existing events. macOS may ask for calendar access again after a rebuild, because the app is signed ad hoc.
+8. **Logs** — tail `.run/logs/<unit>.log` for launcher-started processes.
 
 Status also discovers processes started outside the app (terminal, agents) via ports and cmdline fingerprints from `scripts/status.sh --json`.
 

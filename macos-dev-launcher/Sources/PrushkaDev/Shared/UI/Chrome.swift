@@ -356,6 +356,8 @@ struct SidebarColumn: View {
         case .logs: "6"
         case .audioQa: "7"
         case .settings: "8"
+        // Added later; the older shortcuts keep their numbers.
+        case .content: "9"
         }
     }
 }

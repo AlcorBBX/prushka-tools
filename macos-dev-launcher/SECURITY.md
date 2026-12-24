@@ -16,6 +16,7 @@ If you do not trust the checkout (or its `scripts/`), do not point the launcher 
 - Script paths must stay under `scripts/`; arguments are allowlisted.
 - Tool ids, command tokens, and form values are validated (no shell metacharacters; relative `cwd` without `..`).
 - **Open** only accepts `http(s)://localhost` or `127.0.0.1`.
+- **Content** opens three fixed upload pages (YouTube Studio, TikTok Studio, Instagram) and makes no network requests. It writes only `front/promo/content-plan.json`. Calendar sync is off until you turn it on and grant access; it changes only events marked with this plan's id.
 - Log reads are limited to `.run/logs`.
 - Destructive stops ask for confirmation where it matters (stop all / external).
 - **Git** is limited to nested repos `front` / `tools` / `scripts` that contain `.git`. Only allowlisted `git` argv (`status`, `add`, `restore --staged`, `diff --cached`, `log`, `commit -F` with a sanitized message file, plain `push` without `--force`). Path args are relative and escape-checked.

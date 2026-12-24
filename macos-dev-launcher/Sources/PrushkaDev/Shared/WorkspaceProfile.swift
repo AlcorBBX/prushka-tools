@@ -9,6 +9,7 @@ import Foundation
 /// - Git: the root and nested repos (two levels deep).
 /// - Audio QA: the Prushka web audio-qa feature folder.
 /// - Demos: the Prushka web `scripts/demo-admin.mjs` CLI.
+/// - Content: the promo videos folder `front/promo/series`.
 struct WorkspaceProfile: Sendable, Equatable {
     var root: URL
     var registry: RegistryFile?
@@ -24,6 +25,7 @@ struct WorkspaceProfile: Sendable, Equatable {
     var gitRepos: [NestedGitRepo] = []
     var hasAudioQa = false
     var hasDemos = false
+    var hasContent = false
     var stacks: [String] = []
 
     enum ChecksSource: String, Sendable {
@@ -63,6 +65,7 @@ struct WorkspaceProfile: Sendable, Equatable {
         case .tools: !tools.isEmpty
         case .audioQa: hasAudioQa
         case .demos: hasDemos
+        case .content: hasContent
         case .settings: true
         }
     }
@@ -114,6 +117,9 @@ struct WorkspaceProfile: Sendable, Equatable {
         if hasDemos {
             result.append("Demos")
         }
+        if hasContent {
+            result.append("Content")
+        }
         if hasAudioQa {
             result.append("Audio QA")
         }
@@ -156,6 +162,9 @@ enum WorkspaceProbe {
         )
         profile.hasDemos = FileManager.default.fileExists(
             atPath: root.appendingPathComponent(demosMarker).path
+        )
+        profile.hasContent = FileManager.default.fileExists(
+            atPath: root.appendingPathComponent(ContentCatalog.marker).path
         )
         return profile
     }
