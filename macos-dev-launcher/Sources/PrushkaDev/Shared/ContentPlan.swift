@@ -103,25 +103,30 @@ struct ContentPlan: Codable, Equatable, Sendable {
         set { entries[video] = newValue.isEmpty ? nil : newValue }
     }
 
-    /// Moves unpublished slots to another day and keeps their time of day.
-    /// Returns platforms whose own schedule no longer matches the plan.
+    /// Moves slots to another day and keeps their time of day. A past day means the video is
+    /// already out. Returns platforms whose own schedule no longer matches the plan.
     mutating func move(
         _ video: String, platforms: [ContentPlatform], to day: Date, now: Date, calendar: Calendar
     ) -> [ContentPlatform] {
         var stale: [ContentPlatform] = []
         for platform in platforms {
-            guard let slot = self[video][platform], slot.status != .published,
-                  let date = ContentDates.date(on: day, timeOf: slot.date, now: now, calendar: calendar)
-            else { continue }
-            if setDate(date, video: video, platform: platform) { stale.append(platform) }
+            guard let slot = self[video][platform], !calendar.isDate(slot.date, inSameDayAs: day) else { continue }
+            var moved = ContentDates.slot(
+                on: day, timeOf: slot.date, status: slot.status, now: now, calendar: calendar
+            )
+            if moved.status == .scheduled {
+                moved.status = .planned
+                stale.append(platform)
+            }
+            self[video][platform] = moved
         }
         return stale
     }
 
-    /// Plans every platform that has no date yet.
-    mutating func planMissing(_ video: String, at date: Date) {
+    /// Fills every platform that has no date yet.
+    mutating func planMissing(_ video: String, with slot: ContentSlot) {
         for platform in ContentPlatform.allCases where self[video][platform] == nil {
-            self[video][platform] = ContentSlot(date: date)
+            self[video][platform] = slot
         }
     }
 
@@ -180,19 +185,27 @@ enum ContentPlanFile {
 }
 
 enum ContentDates {
-    /// `day` at the time of day of `time`. Today with a time already gone becomes the next
-    /// full hour. Returns nil for past days.
-    static func date(on day: Date, timeOf time: Date, now: Date, calendar: Calendar) -> Date? {
+    /// Slot for a video put on `day` at the time of day of `time`.
+    /// Past days are releases that already happened, future days are plans. Today, a plan whose
+    /// time is gone moves to the next full hour.
+    static func slot(
+        on day: Date, timeOf time: Date, status: ContentStatus?, now: Date, calendar: Calendar
+    ) -> ContentSlot {
         let parts = calendar.dateComponents([.hour, .minute], from: time)
-        guard let date = calendar.date(
+        let date = calendar.date(
             bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: day
-        ) else { return nil }
-        if date > now { return date }
-        guard calendar.isDate(day, inSameDayAs: now),
-              let hour = calendar.dateInterval(of: .hour, for: now)?.end,
-              calendar.isDate(hour, inSameDayAs: now)
-        else { return nil }
-        return hour
+        ) ?? day
+        if calendar.isDate(day, inSameDayAs: now) {
+            if status == .published { return ContentSlot(date: min(date, now), status: .published) }
+            if date <= now {
+                guard let hour = calendar.dateInterval(of: .hour, for: now)?.end,
+                      calendar.isDate(hour, inSameDayAs: now)
+                else { return ContentSlot(date: date, status: .published) }
+                return ContentSlot(date: hour, status: status ?? .planned)
+            }
+        }
+        if date <= now { return ContentSlot(date: date, status: .published) }
+        return ContentSlot(date: date, status: status == .scheduled ? .scheduled : .planned)
     }
 
     /// Whole weeks that cover the month, starting on the calendar's first weekday.

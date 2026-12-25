@@ -1,7 +1,7 @@
 import EventKit
 import Foundation
 
-/// Event the plan wants in the macOS calendar.
+/// Event the plan wants in the macOS calendar: one per video, whatever the number of platforms.
 struct ContentEventSpec: Equatable, Sendable {
     /// Stored in the event URL; finds the event again after a move or a rename.
     var key: String
@@ -16,28 +16,40 @@ struct ContentEventSpec: Equatable, Sendable {
     static func desired(
         plan: ContentPlan, titles: [String: String], window: ClosedRange<Date>
     ) -> [ContentEventSpec] {
-        plan.entries.sorted { $0.key < $1.key }.flatMap { video, entry in
-            entry.plannedPlatforms.compactMap { platform -> ContentEventSpec? in
-                guard let slot = entry[platform], window.contains(slot.date) else { return nil }
-                let mark = slot.status == .published ? "✓ " : ""
-                return ContentEventSpec(
-                    key: keyPrefix(planID: plan.id) + "\(video)/\(platform.rawValue)",
-                    title: "\(mark)\(platform.title) · \(titles[video] ?? video)",
-                    start: slot.date,
-                    notes: [slot.status.title, entry.note ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"),
-                    alarms: alarms(for: slot.status)
-                )
+        plan.entries.sorted { $0.key < $1.key }.compactMap { video, entry in
+            let slots = entry.plannedPlatforms.compactMap { platform in
+                entry[platform].map { (platform: platform, slot: $0) }
             }
+            let open = slots.map(\.slot).filter { $0.status != .published }
+            // The event sits at the next release; a fully published video stays at its first one.
+            guard let start = (open.isEmpty ? slots.map(\.slot) : open).map(\.date).min(),
+                  window.contains(start)
+            else { return nil }
+            let badges = slots.map(\.platform.badge).joined(separator: ", ")
+            var notes = slots.map { item in
+                let date = item.slot.date.formatted(date: .abbreviated, time: .shortened)
+                return "\(item.platform.title): \(item.slot.status.title), \(date)"
+            }
+            if let note = entry.note, !note.isEmpty { notes += ["", note] }
+            return ContentEventSpec(
+                key: keyPrefix(planID: plan.id) + video,
+                title: "\(open.isEmpty ? "✓ " : "")\(titles[video] ?? video) · \(badges)",
+                start: start,
+                notes: notes.joined(separator: "\n"),
+                alarms: alarms(for: open, start: start)
+            )
         }
     }
 
-    /// A planned release still needs an upload by hand, so it also gets an early reminder.
-    static func alarms(for status: ContentStatus) -> [TimeInterval] {
-        switch status {
-        case .planned: [-3600, 0]
-        case .scheduled: [0]
-        case .published: []
+    /// Reminders for every open release, also those later than the event itself. Platforms that
+    /// share a time share a reminder. A planned release still needs an upload by hand, so it
+    /// also gets an early one.
+    private static func alarms(for slots: [ContentSlot], start: Date) -> [TimeInterval] {
+        let offsets = slots.flatMap { slot -> [TimeInterval] in
+            let offset = slot.date.timeIntervalSince(start)
+            return slot.status == .planned ? [offset - 3600, offset] : [offset]
         }
+        return Set(offsets).sorted()
     }
 }
 

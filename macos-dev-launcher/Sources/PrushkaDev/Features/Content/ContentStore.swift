@@ -115,25 +115,21 @@ public final class ContentStore {
         }
     }
 
-    /// Handles a drop on a day. Returns false when the drop makes no sense there.
+    /// Handles a drop on a day. Past days record a release that already happened.
     func drop(_ drag: ContentDrag, on day: Date) -> Bool {
         let now = Date()
         let calendar = Calendar.current
-        guard ContentDates.date(on: day, timeOf: defaultTime, now: now, calendar: calendar) != nil else {
-            notice = nil
-            error = String(localized: "Pick a future time. To record a past release, open the video and set it to Published.")
-            return false
-        }
-        if drag.platforms.isEmpty {
-            guard let date = ContentDates.date(on: day, timeOf: defaultTime, now: now, calendar: calendar) else {
-                return false
+        var stale: [ContentPlatform] = []
+        update { plan in
+            if drag.platforms.isEmpty {
+                plan.planMissing(drag.video, with: ContentDates.slot(
+                    on: day, timeOf: defaultTime, status: nil, now: now, calendar: calendar
+                ))
+            } else {
+                stale = plan.move(drag.video, platforms: drag.platforms, to: day, now: now, calendar: calendar)
             }
-            update { $0.planMissing(drag.video, at: date) }
-        } else {
-            var stale: [ContentPlatform] = []
-            update { stale = $0.move(drag.video, platforms: drag.platforms, to: day, now: now, calendar: calendar) }
-            remind(stale)
         }
+        remind(stale)
         return error == nil
     }
 
@@ -147,7 +143,9 @@ public final class ContentStore {
         let now = Date()
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
-        let date = ContentDates.date(on: tomorrow, timeOf: defaultTime, now: now, calendar: calendar) ?? tomorrow
+        let date = ContentDates.slot(
+            on: tomorrow, timeOf: defaultTime, status: nil, now: now, calendar: calendar
+        ).date
         update { plan in
             for platform in platforms {
                 plan.setStatus(status, video: video, platform: platform, defaultDate: date, now: now)

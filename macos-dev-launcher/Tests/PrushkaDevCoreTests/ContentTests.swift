@@ -52,7 +52,7 @@ final class ContentTests: XCTestCase {
     func testPlanRoundTripAndDamagedFile() throws {
         XCTAssertTrue(try ContentPlanFile.load(root: root).entries.isEmpty)
         var plan = ContentPlan()
-        plan.planMissing("fun/song", at: day(12, 28, 18))
+        plan.planMissing("fun/song", with: ContentSlot(date: day(12, 28, 18)))
         plan["fun/song"].note = "Check the claim"
         try ContentPlanFile.save(plan, root: root)
         XCTAssertEqual(try ContentPlanFile.load(root: root), plan)
@@ -63,13 +63,13 @@ final class ContentTests: XCTestCase {
         XCTAssertThrowsError(try ContentPlanFile.load(root: root))
     }
 
-    func testMoveKeepsTimeSkipsPublishedAndReportsPlatformDates() {
+    func testMoveKeepsTimeAndReportsPlatformDates() {
         let now = day(12, 24, 12)
         var plan = ContentPlan()
         plan["a/b"].youtube = ContentSlot(date: day(12, 26, 18, 30), status: .scheduled)
         plan["a/b"].tiktok = ContentSlot(date: day(12, 26, 19))
         plan["a/b"].instagram = ContentSlot(date: day(12, 20, 19), status: .published)
-        let stale = plan.move("a/b", platforms: ContentPlatform.allCases, to: day(12, 30), now: now, calendar: calendar)
+        let stale = plan.move("a/b", platforms: [.youtube, .tiktok], to: day(12, 30), now: now, calendar: calendar)
         XCTAssertEqual(stale, [.youtube])
         XCTAssertEqual(plan["a/b"].youtube, ContentSlot(date: day(12, 30, 18, 30), status: .planned))
         XCTAssertEqual(plan["a/b"].tiktok?.date, day(12, 30, 19))
@@ -83,10 +83,30 @@ final class ContentTests: XCTestCase {
     func testDropDates() {
         let now = day(12, 24, 19, 10)
         let six = day(1, 1, 18)
-        XCTAssertEqual(ContentDates.date(on: day(12, 25), timeOf: six, now: now, calendar: calendar), day(12, 25, 18))
-        XCTAssertEqual(ContentDates.date(on: day(12, 24), timeOf: six, now: now, calendar: calendar), day(12, 24, 20))
-        XCTAssertNil(ContentDates.date(on: day(12, 23), timeOf: six, now: now, calendar: calendar))
-        XCTAssertNil(ContentDates.date(on: day(12, 24), timeOf: six, now: day(12, 24, 23, 30), calendar: calendar))
+        func slot(_ target: Date, _ status: ContentStatus? = nil, now: Date) -> ContentSlot {
+            ContentDates.slot(on: target, timeOf: six, status: status, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(slot(day(12, 25), now: now), ContentSlot(date: day(12, 25, 18)))
+        XCTAssertEqual(slot(day(12, 24), now: now), ContentSlot(date: day(12, 24, 20)))
+        XCTAssertEqual(slot(day(3, 5), now: now), ContentSlot(date: day(3, 5, 18), status: .published))
+        // Too late today for another full hour.
+        XCTAssertEqual(slot(day(12, 24), now: day(12, 24, 23, 30)).status, .published)
+        // A published video stays published today and never gets a future time.
+        XCTAssertEqual(
+            slot(day(12, 24), .published, now: day(12, 24, 9)), ContentSlot(date: day(12, 24, 9), status: .published)
+        )
+    }
+
+    func testMoveBetweenPastAndFuture() {
+        let now = day(12, 24, 12)
+        var plan = ContentPlan()
+        plan["a/b"].youtube = ContentSlot(date: day(12, 26, 18), status: .scheduled)
+        XCTAssertEqual(plan.move("a/b", platforms: [.youtube], to: day(11, 3), now: now, calendar: calendar), [])
+        XCTAssertEqual(plan["a/b"].youtube, ContentSlot(date: day(11, 3, 18), status: .published))
+        _ = plan.move("a/b", platforms: [.youtube], to: day(10, 2), now: now, calendar: calendar)
+        XCTAssertEqual(plan["a/b"].youtube, ContentSlot(date: day(10, 2, 18), status: .published))
+        _ = plan.move("a/b", platforms: [.youtube], to: day(12, 28), now: now, calendar: calendar)
+        XCTAssertEqual(plan["a/b"].youtube, ContentSlot(date: day(12, 28, 18), status: .planned))
     }
 
     func testStatusChanges() {
@@ -127,15 +147,30 @@ final class ContentTests: XCTestCase {
         XCTAssertNil(ContentDrag(text: "some text"))
     }
 
-    func testCalendarEvents() {
+    func testCalendarHasOneEventPerVideo() {
+        let window = day(6, 1)...day(12, 31)
         var plan = ContentPlan()
-        plan["a/b"].youtube = ContentSlot(date: day(12, 26, 18))
-        plan["a/b"].tiktok = ContentSlot(date: day(12, 20, 18), status: .published)
+        plan.planMissing("a/b", with: ContentSlot(date: day(12, 26, 18)))
         plan["a/old"].tiktok = ContentSlot(date: day(1, 1), status: .published)
-        let specs = ContentEventSpec.desired(plan: plan, titles: ["a/b": "Song"], window: day(6, 1)...day(12, 31))
-        XCTAssertEqual(specs.map(\.title), ["YouTube · Song", "✓ TikTok · Song"])
-        XCTAssertEqual(specs.map(\.alarms), [[-3600, 0], []])
-        XCTAssertEqual(specs[0].key, "prushka-content://\(plan.id)/a/b/youtube")
+        var specs = ContentEventSpec.desired(plan: plan, titles: ["a/b": "Song"], window: window)
+        XCTAssertEqual(specs.map(\.title), ["Song · YT, TT, IG"])
+        XCTAssertEqual(specs[0].key, "prushka-content://\(plan.id)/a/b")
+        XCTAssertEqual(specs[0].start, day(12, 26, 18))
+        XCTAssertEqual(specs[0].alarms, [-3600, 0])
+
+        // Different dates: still one event, at the next release, with a reminder for each one.
+        plan["a/b"].youtube = ContentSlot(date: day(12, 20, 18), status: .published)
+        plan["a/b"].instagram = ContentSlot(date: day(12, 27, 18), status: .scheduled)
+        specs = ContentEventSpec.desired(plan: plan, titles: [:], window: window)
+        XCTAssertEqual(specs.count, 1)
+        XCTAssertEqual(specs[0].start, day(12, 26, 18))
+        XCTAssertEqual(specs[0].alarms, [-3600, 0, 86_400])
+
+        for platform in ContentPlatform.allCases { plan["a/b"][platform]?.status = .published }
+        specs = ContentEventSpec.desired(plan: plan, titles: ["a/b": "Song"], window: window)
+        XCTAssertEqual(specs.map(\.title), ["✓ Song · YT, TT, IG"])
+        XCTAssertEqual(specs[0].start, day(12, 20, 18))
+        XCTAssertEqual(specs[0].alarms, [])
     }
 
     func testProbeEnablesContentWithTheSeriesFolder() throws {

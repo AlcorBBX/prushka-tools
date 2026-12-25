@@ -109,11 +109,7 @@ private struct ContentDayChip: View {
     }
 
     var body: some View {
-        if item.published {
-            chip
-        } else {
-            chip.draggable(ContentDrag(video: item.video, platforms: item.platforms).text)
-        }
+        chip.draggable(ContentDrag(video: item.video, platforms: item.platforms).text)
     }
 
     private var chip: some View {

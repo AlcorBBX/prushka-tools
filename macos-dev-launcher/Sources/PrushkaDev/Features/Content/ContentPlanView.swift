@@ -2,16 +2,17 @@ import AppKit
 import ImageIO
 import SwiftUI
 
+enum ContentMode: String {
+    static let key = "content.mode"
+    case calendar
+    case list
+}
+
 /// Content section: release calendar of promo videos, or the same plan as a list.
 struct ContentPlanView: View {
     @Environment(LauncherModel.self) private var model
     @Environment(ContentStore.self) private var store
-    @AppStorage("content.mode") private var mode = Mode.calendar
-
-    enum Mode: String {
-        case calendar
-        case list
-    }
+    @AppStorage(ContentMode.key) private var mode = ContentMode.calendar
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -26,7 +27,6 @@ struct ContentPlanView: View {
             toolbar
             switch mode {
             case .calendar:
-                ContentShelf()
                 ContentMonthGrid()
             case .list:
                 ContentListView()
@@ -50,8 +50,8 @@ struct ContentPlanView: View {
         @Bindable var store = store
         return FlowLayout(spacing: 12, lineSpacing: 10) {
             Picker("View", selection: $mode) {
-                Text("Calendar").tag(Mode.calendar)
-                Text("List").tag(Mode.list)
+                Text("Calendar").tag(ContentMode.calendar)
+                Text("List").tag(ContentMode.list)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -79,24 +79,29 @@ struct ContentPlanView: View {
     }
 }
 
-/// Videos with no date yet. Drag one onto a day.
-private struct ContentShelf: View {
+/// Videos with no date yet, pinned under the scrolling calendar so any week is within reach.
+struct ContentShelf: View {
     @Environment(ContentStore.self) private var store
+    @AppStorage(ContentMode.key) private var mode = ContentMode.calendar
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "No date yet"))
-            if store.unplanned.isEmpty {
-                Text(store.loaded ? "Every video has a date." : "Loading videos…")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(store.unplanned) { card($0) }
+        if mode == .calendar, store.loaded, !store.unplanned.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    SectionLabel(String(localized: "No date yet"))
+                    Text("Drag onto a day. Past days are saved as published.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                GroupedCard {
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 4) {
+                            ForEach(store.unplanned) { card($0) }
+                        }
+                        .padding(8)
                     }
-                    .padding(.bottom, 8)
+                    .frame(height: 84)
                 }
             }
         }
@@ -106,17 +111,21 @@ private struct ContentShelf: View {
         Button {
             store.editingID = video.id
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                ContentCoverImage(url: video.cover, width: 64, height: 96)
-                Text(video.title)
-                    .font(.caption)
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-                if !video.isReady {
-                    StatusChip(title: String(localized: "In progress"), tint: .secondary)
+            HStack(spacing: 8) {
+                ContentCoverImage(url: video.cover, width: 40, height: 60)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(video.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(video.isReady ? 3 : 2)
+                        .multilineTextAlignment(.leading)
+                    if !video.isReady {
+                        StatusChip(title: String(localized: "In progress"), tint: .secondary)
+                    }
                 }
+                Spacer(minLength: 0)
             }
-            .frame(width: 92, alignment: .leading)
+            .padding(4)
+            .frame(width: 164)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

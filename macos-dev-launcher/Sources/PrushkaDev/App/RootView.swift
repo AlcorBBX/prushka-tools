@@ -57,6 +57,15 @@ public struct RootView: View {
     }
 
     private var detail: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            scrollingDetail
+            if model.section == .content {
+                ContentShelf()
+            }
+        }
+    }
+
+    private var scrollingDetail: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
