@@ -210,8 +210,50 @@ struct ContentCoverImage: View {
         .clipShape(RoundedRectangle(cornerRadius: max(4, width * 0.12), style: .continuous))
         .accessibilityHidden(true)
         .task(id: url) {
-            image = url.flatMap { ContentThumbnails.image(for: $0, pixels: 320) }
+            image = url.flatMap { ContentThumbnails.image(for: $0, pixels: 640) }
         }
+    }
+}
+
+/// The picture inside a cover, as wide as its container: covers keep their artwork in a card
+/// below the title (`front/promo/docs/publishing.md`), and only that part is readable in a day cell.
+struct ContentCoverArt: View {
+    var url: URL?
+    @State private var image: NSImage?
+
+    /// Vertical centre of the artwork card, as a fraction of the cover height.
+    private static let center: CGFloat = 0.535
+    /// Hides the margins around the card (960 of 1080 px wide).
+    private static let zoom: CGFloat = 1.15
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(3 / 2, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    if let image, image.size.width > 0 {
+                        let width = proxy.size.width * Self.zoom
+                        let height = width * image.size.height / image.size.width
+                        let shift = height * Self.center - proxy.size.height / 2
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: width, height: height)
+                            .offset(x: (proxy.size.width - width) / 2, y: -min(max(shift, 0), max(height - proxy.size.height, 0)))
+                    } else {
+                        Image(systemName: "film")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(LauncherTheme.tint(.content))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+            .background(LauncherTheme.tint(.content).opacity(0.14))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .accessibilityHidden(true)
+            .task(id: url) {
+                image = url.flatMap { ContentThumbnails.image(for: $0, pixels: 640) }
+            }
     }
 }
 

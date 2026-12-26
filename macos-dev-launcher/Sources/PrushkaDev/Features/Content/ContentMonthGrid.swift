@@ -119,6 +119,7 @@ private struct ContentDayChip: View {
             store.editingID = item.video
         } label: {
             VStack(alignment: .leading, spacing: 3) {
+                ContentCoverArt(url: video.cover)
                 Text(video.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(2)
