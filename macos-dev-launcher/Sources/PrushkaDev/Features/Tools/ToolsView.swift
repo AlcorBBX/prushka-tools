@@ -110,15 +110,9 @@ struct ToolsView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(model.toolOutputTitle.isEmpty ? "Output" : model.toolOutputTitle)
             GroupedCard {
-                ScrollView {
-                    Text(model.toolOutput.isEmpty ? "Run a tool to see its output here." : model.toolOutput)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(model.toolOutput.isEmpty ? .secondary : .primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .padding(14)
-                }
-                .frame(minHeight: 180, maxHeight: 320)
+                ConsolePane(text: model.toolOutput, emptyPlaceholder: "Run a tool to see its output here.")
+                    .frame(height: 260)
+                    .padding(10)
             }
             .agentTarget("tool-output")
         }

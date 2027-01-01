@@ -8,6 +8,7 @@ struct DemoListView: View {
 
     var body: some View {
         @Bindable var store = store
+        let demos = store.filtered
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -19,8 +20,7 @@ struct DemoListView: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LauncherTheme.field(scheme)))
 
             Button {
-                store.startNew()
-                onOpen()
+                if store.request(.new) { onOpen() }
             } label: {
                 Label("New demo", systemImage: "plus")
                     .font(.system(size: 13, weight: .semibold))
@@ -35,18 +35,31 @@ struct DemoListView: View {
             .buttonStyle(PressStyle())
             .foregroundStyle(LauncherTheme.tint(.demos))
 
-            GroupedCard {
-                if store.filtered.isEmpty {
-                    Text(store.loaded ? "No demos match." : "Loading…")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(14)
-                } else {
-                    ForEach(Array(store.filtered.enumerated()), id: \.element.id) { index, demo in
-                        if index > 0 { CardDivider() }
-                        row(demo)
+            ScrollView {
+                GroupedCard {
+                    if demos.isEmpty {
+                        Text(store.loaded ? "No demos match." : "Loading…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(14)
+                    } else {
+                        let firstID = demos.first?.id
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(demos) { demo in
+                                VStack(spacing: 0) {
+                                    if demo.id != firstID { CardDivider() }
+                                    DemoListRow(
+                                        demo: demo,
+                                        active: !store.isNew && store.selectedID == demo.id,
+                                        onOpen: onOpen
+                                    )
+                                    .equatable()
+                                }
+                            }
+                        }
                     }
                 }
+                .agentTarget("demos")
             }
             Text("\(store.demos.count) demos")
                 .font(.footnote)
@@ -55,14 +68,25 @@ struct DemoListView: View {
         }
     }
 
-    private func row(_ demo: DemoRecord) -> some View {
-        let active = !store.isNew && store.selectedID == demo.id
-        return Button {
-            store.select(demo.id)
-            onOpen()
+}
+
+/// One demo in the list. Equatable, so a selection change redraws two rows instead of all of them.
+private struct DemoListRow: View, Equatable {
+    @Environment(DemoStore.self) private var store
+    let demo: DemoRecord
+    let active: Bool
+    let onOpen: () -> Void
+
+    nonisolated static func == (lhs: DemoListRow, rhs: DemoListRow) -> Bool {
+        lhs.active == rhs.active && lhs.demo == rhs.demo
+    }
+
+    var body: some View {
+        Button {
+            if store.request(.demo(demo.id)) { onOpen() }
         } label: {
             HStack(spacing: 10) {
-                DemoCoverImage(path: demo.poster?.file, revision: store.coverRevision, size: 36)
+                DemoCoverImage(path: demo.poster?.file, version: demo.poster?.updatedAt ?? 0, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(demo.title)
                         .font(.system(size: 13, weight: .semibold))
@@ -95,13 +119,17 @@ struct DemoListView: View {
 /// Square cover from a local WebP/PNG, with a placeholder when missing.
 struct DemoCoverImage: View {
     var path: String?
-    var revision: Int
+    /// Changes when the file contents change (modification time).
+    var version: Double
     var size: CGFloat
+    @State private var loaded: CGImage?
+
+    private var pixels: Int { Int(size * 2) }
 
     var body: some View {
         Group {
-            if let path, let image = NSImage(contentsOfFile: path) {
-                Image(nsImage: image)
+            if let path, let image = ImageThumbnails.cached(path: path, version: version, pixels: pixels) ?? loaded {
+                Image(decorative: image, scale: 1)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fill)
@@ -116,7 +144,14 @@ struct DemoCoverImage: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: max(6, size * 0.14), style: .continuous))
-        .id("\(path ?? "none")-\(revision)")
         .accessibilityHidden(true)
+        .task(id: "\(path ?? "")@\(version)") {
+            guard let path else {
+                loaded = nil
+                return
+            }
+            let image = await ImageThumbnails.load(path: path, version: version, pixels: pixels)
+            if !Task.isCancelled { loaded = image }
+        }
     }
 }

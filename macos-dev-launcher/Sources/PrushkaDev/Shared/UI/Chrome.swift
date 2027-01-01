@@ -97,25 +97,75 @@ struct CardDivider: View {
 struct StatusDot: View {
     var running: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
 
     var body: some View {
-        Circle()
-            .fill(running ? Color.green : Color.secondary.opacity(0.45))
-            .frame(width: 8, height: 8)
-            .scaleEffect(running && pulse ? 1.35 : 1)
-            .opacity(running && pulse ? 0.45 : 1)
-            .onAppear { animate() }
-            .onChange(of: running) { _, _ in animate() }
-            .accessibilityLabel(running ? "Running" : "Stopped")
+        Group {
+            if running && !reduceMotion {
+                PulsingDot()
+            } else {
+                Circle().fill(running ? Color.green : Color.secondary.opacity(0.45))
+            }
+        }
+        .frame(width: 8, height: 8)
+        .accessibilityElement()
+        .accessibilityLabel(running ? "Running" : "Stopped")
+    }
+}
+
+/// Green pulse drawn by Core Animation. A SwiftUI `repeatForever` animation re-renders the window
+/// on every frame and kept an idle app at about 15% CPU.
+private struct PulsingDot: NSViewRepresentable {
+    func makeNSView(context: Context) -> PulsingDotView { PulsingDotView() }
+    func updateNSView(_ view: PulsingDotView, context: Context) {}
+}
+
+private final class PulsingDotView: NSView {
+    private let dot = CALayer()
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.addSublayer(dot)
     }
 
-    private func animate() {
-        pulse = false
-        guard running, !reduceMotion else { return }
-        withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
-            pulse = true
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        dot.backgroundColor = NSColor.systemGreen.cgColor
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dot.frame = bounds
+        dot.cornerRadius = bounds.height / 2
+        CATransaction.commit()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        dot.removeAllAnimations()
+        guard window != nil else { return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 1
+        scale.toValue = 1.35
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0.45
+        let pulse = CAAnimationGroup()
+        pulse.animations = [scale, fade]
+        pulse.duration = 1.05
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        pulse.isRemovedOnCompletion = false
+        pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 24)
+        dot.add(pulse, forKey: "pulse")
     }
 }
 

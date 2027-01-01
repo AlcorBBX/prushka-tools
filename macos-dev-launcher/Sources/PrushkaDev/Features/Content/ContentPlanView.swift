@@ -1,5 +1,4 @@
 import AppKit
-import ImageIO
 import SwiftUI
 
 enum ContentMode: String {
@@ -190,13 +189,13 @@ struct ContentCoverImage: View {
     var url: URL?
     var width: CGFloat
     var height: CGFloat
-    @State private var image: NSImage?
+    @State private var image: CGImage?
 
     var body: some View {
         ZStack {
             LauncherTheme.tint(.content).opacity(0.14)
             if let image {
-                Image(nsImage: image)
+                Image(decorative: image, scale: 1)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fill)
@@ -210,7 +209,12 @@ struct ContentCoverImage: View {
         .clipShape(RoundedRectangle(cornerRadius: max(4, width * 0.12), style: .continuous))
         .accessibilityHidden(true)
         .task(id: url) {
-            image = url.flatMap { ContentThumbnails.image(for: $0, pixels: 640) }
+            guard let url else {
+                image = nil
+                return
+            }
+            let loaded = await ImageThumbnails.load(url: url, pixels: 640)
+            if !Task.isCancelled { image = loaded }
         }
     }
 }
@@ -219,7 +223,7 @@ struct ContentCoverImage: View {
 /// below the title (`front/promo/docs/publishing.md`), and only that part is readable in a day cell.
 struct ContentCoverArt: View {
     var url: URL?
-    @State private var image: NSImage?
+    @State private var image: CGImage?
 
     /// Vertical centre of the artwork card, as a fraction of the cover height.
     private static let center: CGFloat = 0.535
@@ -231,11 +235,11 @@ struct ContentCoverArt: View {
             .aspectRatio(3 / 2, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
-                    if let image, image.size.width > 0 {
+                    if let image, image.width > 0 {
                         let width = proxy.size.width * Self.zoom
-                        let height = width * image.size.height / image.size.width
+                        let height = width * CGFloat(image.height) / CGFloat(image.width)
                         let shift = height * Self.center - proxy.size.height / 2
-                        Image(nsImage: image)
+                        Image(decorative: image, scale: 1)
                             .resizable()
                             .interpolation(.high)
                             .frame(width: width, height: height)
@@ -252,29 +256,12 @@ struct ContentCoverArt: View {
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityHidden(true)
             .task(id: url) {
-                image = url.flatMap { ContentThumbnails.image(for: $0, pixels: 640) }
+                guard let url else {
+                image = nil
+                return
             }
-    }
-}
-
-@MainActor
-private enum ContentThumbnails {
-    private static let cache = NSCache<NSString, NSImage>()
-
-    static func image(for url: URL, pixels: Int) -> NSImage? {
-        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
-        let key = "\(url.path)@\(modified?.timeIntervalSince1970 ?? 0)" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: pixels,
-        ]
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { return nil }
-        let image = NSImage(cgImage: thumbnail, size: .zero)
-        cache.setObject(image, forKey: key)
-        return image
+            let loaded = await ImageThumbnails.load(url: url, pixels: 640)
+            if !Task.isCancelled { image = loaded }
+            }
     }
 }

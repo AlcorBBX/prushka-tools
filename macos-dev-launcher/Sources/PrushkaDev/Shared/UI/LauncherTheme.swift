@@ -95,13 +95,22 @@ extension View {
 }
 
 private struct PointingHandCursorModifier: ViewModifier {
+    @State private var pushed = false
+
     func body(content: Content) -> some View {
-        content.onHover { hovering in
-            if hovering {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
+        content
+            .onHover(perform: update)
+            // A view removed under the pointer gets no hover-out, which would leave the cursor stuck.
+            .onDisappear { update(false) }
+    }
+
+    private func update(_ hovering: Bool) {
+        guard hovering != pushed else { return }
+        pushed = hovering
+        if hovering {
+            NSCursor.pointingHand.push()
+        } else {
+            NSCursor.pop()
         }
     }
 }

@@ -6,20 +6,18 @@ struct DemosView: View {
     @Environment(LauncherModel.self) private var model
     @Environment(DemoStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var width: CGFloat = 800
+    @State private var wide = true
     @State private var showsEditor = false
 
-    private var wide: Bool { width >= 700 }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             if let env = DemoEnv(model: model) {
+                // Outside the scroll views, so results of Save stay visible anywhere in the form.
                 banners
                 if wide {
                     HStack(alignment: .top, spacing: 20) {
                         DemoListView(onOpen: open)
-                            .frame(width: 250)
-                            .agentTarget("demos")
+                            .frame(width: 236)
                         editor(env: env)
                     }
                 } else if showsEditor && store.hasEditor {
@@ -37,12 +35,16 @@ struct DemosView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Only the breakpoint is state: storing the width would rebuild the section on every resize step.
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 680 } action: { wide = $0 }
+        .modifier(DemoUnsavedDialog(onSwitched: open))
         .task(id: model.workspaceRevision) {
             guard let env = DemoEnv(model: model) else { return }
             await store.reload(env: env)
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: showsEditor)
+        // Wide windows show both panes, so there is nothing to animate.
+        .animation(reduceMotion || wide ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: showsEditor)
     }
 
     @ViewBuilder
@@ -57,9 +59,20 @@ struct DemosView: View {
     @ViewBuilder
     private func editor(env: DemoEnv) -> some View {
         if store.hasEditor {
-            DemoEditorView(env: env)
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView {
+                    DemoEditorView(env: env)
+                        .agentTarget("demo-editor")
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 16)
+                }
+                // A new identity per demo also starts its form at the top.
                 .id(store.isNew ? "new" : (store.selectedID ?? ""))
-                .agentTarget("demo-editor")
+                Divider()
+                DemoSaveBar(env: env)
+                    .padding(.top, 12)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             GroupedCard {
                 Text(store.loaded ? "Pick a demo, or create a new one." : "Loading demos…")
@@ -84,6 +97,46 @@ struct DemosView: View {
 
     private func open() {
         showsEditor = true
+    }
+}
+
+/// Asks what to do with unsaved edits before another demo replaces them.
+private struct DemoUnsavedDialog: ViewModifier {
+    @Environment(LauncherModel.self) private var model
+    @Environment(DemoStore.self) private var store
+    var onSwitched: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            title,
+            isPresented: Binding(
+                get: { store.pendingTarget != nil },
+                set: { if !$0 { store.pendingTarget = nil } }
+            ),
+            presenting: store.pendingTarget
+        ) { target in
+            // Creating a demo also imports its tab, which is too much for a side effect of switching.
+            if !store.isNew {
+                Button("Save") {
+                    guard let env = DemoEnv(model: model) else { return }
+                    Task {
+                        if await store.saveThenOpen(target, env: env) { onSwitched() }
+                    }
+                }
+            }
+            Button("Discard changes", role: .destructive) {
+                store.open(target)
+                onSwitched()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("They are lost if you open another demo without saving.")
+        }
+    }
+
+    private var title: Text {
+        if store.isNew { return Text("The new demo is not created yet") }
+        return Text("Unsaved changes in \(store.selected?.title ?? store.selectedID ?? "")")
     }
 }
 

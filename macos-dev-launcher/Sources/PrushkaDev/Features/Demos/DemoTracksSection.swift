@@ -5,7 +5,6 @@ struct DemoTracksSection: View {
     @Environment(DemoStore.self) private var store
 
     var body: some View {
-        @Bindable var store = store
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 SectionLabel("Tracks")
@@ -24,13 +23,15 @@ struct DemoTracksSection: View {
                             .foregroundStyle(.secondary)
                             .padding(14)
                     } else {
-                        ForEach($store.trackDraft) { $track in
+                        let lastID = store.trackDraft.last?.id
+                        ForEach(store.trackDraft) { track in
                             DemoTrackRow(
-                                track: $track,
-                                removed: store.removedTracks.contains(track.id),
-                                onRemove: { store.toggleRemoved(track.id) }
+                                track: track,
+                                demoID: store.tracksDemoID,
+                                removed: store.removedTracks.contains(track.id)
                             )
-                            if track.id != store.trackDraft.last?.id {
+                            .equatable()
+                            if track.id != lastID {
                                 Divider().padding(.leading, 14)
                             }
                         }
@@ -47,11 +48,29 @@ struct DemoTracksSection: View {
 }
 
 /// One lane row. Removed lanes stay listed (dimmed) until Save, with Undo.
-struct DemoTrackRow: View {
-    @Binding var track: DemoTrack
+///
+/// The row holds a copy of its lane and writes edits through the store by id. A binding into the
+/// `trackDraft` array would trap when a row outlives its lane, which happens while the editor of the
+/// previous demo animates out. Equatable, so moving one slider redraws only its own row.
+struct DemoTrackRow: View, Equatable {
+    let track: DemoTrack
+    /// Demo the lane belongs to: lane ids repeat across demos.
+    let demoID: String?
     let removed: Bool
-    let onRemove: () -> Void
+    @Environment(DemoStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+
+    nonisolated static func == (lhs: DemoTrackRow, rhs: DemoTrackRow) -> Bool {
+        lhs.track == rhs.track && lhs.demoID == rhs.demoID && lhs.removed == rhs.removed
+    }
+
+    private func edit<Value>(_ field: WritableKeyPath<DemoTrack, Value>, to value: Value) {
+        store.updateLane(track.id, of: demoID) { $0[keyPath: field] = value }
+    }
+
+    private func binding<Value>(_ field: WritableKeyPath<DemoTrack, Value>) -> Binding<Value> {
+        Binding(get: { track[keyPath: field] }, set: { edit(field, to: $0) })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -60,20 +79,20 @@ struct DemoTrackRow: View {
                     track.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     help: track.muted ? "Unmute" : "Mute",
                     tint: track.muted ? .orange : .secondary
-                ) { track.muted.toggle() }
+                ) { edit(\.muted, to: !track.muted) }
                 iconButton(
                     track.hidden ? "eye.slash" : "eye",
                     help: track.hidden ? "Show lane" : "Hide lane",
                     tint: track.hidden ? .orange : .secondary
-                ) { track.hidden.toggle() }
-                TextField("Track name", text: $track.name)
+                ) { edit(\.hidden, to: !track.hidden) }
+                TextField("Track name", text: binding(\.name))
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LauncherTheme.field(scheme)))
                     .accessibilityLabel("Track name")
-                    .frame(minWidth: 160)
+                    .frame(minWidth: 100)
                     .layoutPriority(1)
                 Text(track.kindLabel)
                     .font(.caption)
@@ -86,23 +105,19 @@ struct DemoTrackRow: View {
                     iconButton(
                         removed ? "arrow.uturn.backward" : "trash",
                         help: removed ? "Keep this track" : "Remove track on Save",
-                        tint: removed ? .accentColor : .secondary,
-                        action: onRemove
-                    )
+                        tint: removed ? .accentColor : .secondary
+                    ) { store.toggleRemoved(track.id) }
                 }
             }
-            HStack(spacing: 14) {
-                slider(
-                    "Volume", value: $track.volume, range: 0...1,
-                    format: DemoLevel.volumeText, parse: DemoLevel.parseVolume
-                )
-                .help("Volume in percent. Type a number, e.g. 75.")
-                slider(
-                    "Pan", value: $track.pan, range: -1...1,
-                    format: DemoLevel.panText, parse: DemoLevel.parsePan
-                )
-                .frame(maxWidth: 240)
-                .help("Type C, L30 or R30 (or -30 / 30).")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    volumeSlider.frame(minWidth: 190)
+                    panSlider.frame(minWidth: 190, maxWidth: 240)
+                }
+                VStack(spacing: 6) {
+                    volumeSlider
+                    panSlider
+                }
             }
             .disabled(removed)
         }
@@ -121,12 +136,28 @@ struct DemoTrackRow: View {
         }
     }
 
+    private var volumeSlider: some View {
+        slider(
+            "Volume", value: binding(\.volume), range: 0...1,
+            format: DemoLevel.volumeText, parse: DemoLevel.parseVolume
+        )
+        .help("Volume in percent. Type a number, e.g. 75.")
+    }
+
+    private var panSlider: some View {
+        slider(
+            "Pan", value: binding(\.pan), range: -1...1,
+            format: DemoLevel.panText, parse: DemoLevel.parsePan
+        )
+        .help("Type C, L30 or R30 (or -30 / 30).")
+    }
+
     @ViewBuilder
     private var instrumentControl: some View {
         if track.instruments.count > 1 {
             Picker("Instrument", selection: Binding(
                 get: { track.instrument ?? "" },
-                set: { track.instrument = $0 }
+                set: { edit(\.instrument, to: $0) }
             )) {
                 ForEach(track.instruments) { Text($0.label).tag($0.id) }
             }

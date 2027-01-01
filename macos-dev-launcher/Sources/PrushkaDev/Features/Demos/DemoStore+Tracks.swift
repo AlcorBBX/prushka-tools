@@ -27,6 +27,14 @@ extension DemoStore {
         return unnamed == nil ? nil : "Every track needs a name."
     }
 
+    /// Applies an edit to one lane of `demoID`. Ignored when that demo's lanes are no longer loaded.
+    func updateLane(_ id: String, of demoID: String?, _ change: (inout DemoTrack) -> Void) {
+        guard demoID == tracksDemoID, let index = trackDraft.firstIndex(where: { $0.id == id }) else { return }
+        var track = trackDraft[index]
+        change(&track)
+        if track != trackDraft[index] { trackDraft[index] = track }
+    }
+
     func toggleRemoved(_ id: String) {
         if removedTracks.contains(id) {
             removedTracks.remove(id)
@@ -57,29 +65,19 @@ extension DemoStore {
         if !keepDraft { revertTracks() }
     }
 
-    @discardableResult
-    func saveTracks(env: DemoEnv) async -> Bool {
-        guard let id = selectedID, tracksDirty else { return true }
-        if let message = trackValidationError {
-            error = message
-            return false
-        }
+    /// `tracks-save` JSON for the edited lanes, or nil when nothing would change.
+    var trackPatchJSON: String? {
         let changes = trackChanges
-        guard !changes.isEmpty else {
-            revertTracks()
-            return true
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: ["tracks": changes], options: [.sortedKeys]),
-              let json = String(data: data, encoding: .utf8)
-        else { return false }
-        return await saveTracks(id: id, json: json, env: env)
+        return changes.isEmpty ? nil : Self.json(["tracks": changes])
     }
 
+    /// Saves lanes of `id`. The result is shown only while that demo is still selected.
     func saveTracks(id: String, json: String, env: DemoEnv) async -> Bool {
         guard let output = await admin(["tracks-save", "--demo", id, "--json", json], env: env, label: "Saving tracks"),
               let response = decodeTracks(output)
         else { return false }
-        await reload(env: env)
+        await reload(env: env, lanes: false)
+        guard selectedID == id else { return true }
         tracks = response.tracks
         tracksDemoID = id
         revertTracks()

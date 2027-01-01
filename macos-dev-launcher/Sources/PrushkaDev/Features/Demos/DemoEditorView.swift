@@ -4,13 +4,11 @@ import SwiftUI
 struct DemoEditorView: View {
     @Environment(DemoStore.self) private var store
     let env: DemoEnv
-    @State private var forceDownload = false
-    @State private var downloadOnFill = false
 
     var body: some View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 18) {
-            header
+            DemoEditorHeader()
             DemoCoverWell(env: env)
                 .agentTarget("demo-cover")
 
@@ -97,58 +95,16 @@ struct DemoEditorView: View {
             if !store.isNew {
                 DemoTracksSection()
                     .task(id: store.selectedID) { await store.loadTracks(env: env) }
+                DemoImportCard(env: env)
+                    .agentTarget("demo-import")
+            } else {
+                Text("Create writes the config, an empty project (web + package copy), the catalog entry and the import, then downloads the tab and fills lyrics and arrangement from it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            DemoActionsBar(env: env, forceDownload: $forceDownload, downloadOnFill: $downloadOnFill)
-
-            if !store.log.isEmpty || store.busy != nil {
-                output
-            }
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(store.isNew ? "New demo" : store.draft.title.isEmpty ? (store.selectedID ?? "") : store.draft.title)
-                    .font(.system(size: 22, weight: .bold))
-                    .lineLimit(1)
-                if let id = store.selectedID, !store.isNew {
-                    Text(id)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                Spacer(minLength: 0)
-                if store.isDirty && !store.isNew {
-                    StatusChip(title: "Unsaved", tint: .orange)
-                }
-            }
-            if !store.isNew, let issues = store.selected?.issues, !issues.isEmpty {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(issues, id: \.self) { StatusChip(title: $0, tint: .orange) }
-                }
-            }
-        }
-    }
-
-    private var output: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(store.logTitle.isEmpty ? "Output" : store.logTitle)
-                if store.busy != nil { ProgressView().controlSize(.small) }
-            }
-            GroupedCard {
-                ScrollView {
-                    Text(store.log.isEmpty ? "Working…" : store.log)
-                        .font(.system(size: 11, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .padding(12)
-                }
-                .defaultScrollAnchor(.bottom)
-                .frame(minHeight: 140, maxHeight: 280)
-            }
+            DemoOutputPane()
         }
     }
 
@@ -179,6 +135,63 @@ struct DemoEditorView: View {
         Text(title)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
+    }
+}
+
+/// Title, slug, unsaved mark and issues. Separate from the editor so that dragging a lane slider,
+/// which changes `isDirty` inputs on every tick, does not rebuild the whole form.
+private struct DemoEditorHeader: View {
+    @Environment(DemoStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(store.isNew ? "New demo" : store.draft.title.isEmpty ? (store.selectedID ?? "") : store.draft.title)
+                    .font(.system(size: 22, weight: .bold))
+                    .lineLimit(1)
+                if let id = store.selectedID, !store.isNew {
+                    Text(id)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
+                if store.isDirty && !store.isNew {
+                    StatusChip(title: "Unsaved", tint: .orange)
+                }
+            }
+            if !store.isNew, let issues = store.selected?.issues, !issues.isEmpty {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(issues, id: \.self) { StatusChip(title: $0, tint: .orange) }
+                }
+            }
+        }
+    }
+}
+
+/// Live output of the running import step. Reads the log here, not in the editor body.
+private struct DemoOutputPane: View {
+    @Environment(DemoStore.self) private var store
+
+    var body: some View {
+        if !store.log.isEmpty || store.busy != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    SectionLabel(store.logTitle.isEmpty ? "Output" : store.logTitle)
+                    if store.busy != nil { ProgressView().controlSize(.small) }
+                }
+                GroupedCard {
+                    ConsolePane(
+                        text: store.log,
+                        revision: store.logRevision,
+                        isLive: store.busy != nil,
+                        emptyPlaceholder: "Working…"
+                    )
+                    .frame(height: 220)
+                    .padding(8)
+                }
+            }
+        }
     }
 }
 

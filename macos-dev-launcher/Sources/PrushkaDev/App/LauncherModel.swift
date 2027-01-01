@@ -66,6 +66,8 @@ public final class LauncherModel {
     private var didBoot = false
     private var loginPath = ""
     private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var lastStatusCheck = ContinuousClock.now
+    private static let idleStatusInterval: Duration = .seconds(10)
     private var serviceLogPollTask: Task<Void, Never>?
     private var statusChain: Task<Void, Never>?
     private var activeProcess: ManagedProcess?
@@ -1081,6 +1083,7 @@ public final class LauncherModel {
     }
 
     private func loadStatus() async {
+        defer { lastStatusCheck = .now }
         guard let root = validatedRoot else {
             statusError = activeWorkspace == nil ? nil : Safety.Failure.invalidRepo.localizedDescription
             units = []
@@ -1111,7 +1114,9 @@ public final class LauncherModel {
             }
             statusError = nil
             let known = Set(profile.unitIDs)
-            units = document.units.filter { known.contains($0.id) }
+            let fresh = document.units.filter { known.contains($0.id) }
+            // Assign only real changes: every write redraws the views that read it.
+            if units != fresh { units = fresh }
             checkedAt = document.checkedAt
             reloadLog()
             for unit in units where unit.isRunning {
@@ -1175,7 +1180,8 @@ public final class LauncherModel {
         let preferred = unit(id: selectedLogID)?.logFile
         switch Safety.logFileURL(unitID: selectedLogID, root: root, preferred: preferred) {
         case .success(let url):
-            logText = LogTail.read(path: url.path)
+            let text = LogTail.read(path: url.path)
+            if logText != text { logText = text }
         case .failure:
             logText = ""
         }
@@ -1189,6 +1195,9 @@ public final class LauncherModel {
                 guard !Task.isCancelled else { return }
                 // Avoid fighting the UI while a long tool/check is streaming output.
                 if !busyIDs.isEmpty { continue }
+                // status.sh costs about 0.25 s of CPU, so poll slowly while nobody looks at it.
+                let watched = NSApp.isActive && (section == .services || section == .logs)
+                if !watched, ContinuousClock.now - lastStatusCheck < Self.idleStatusInterval { continue }
                 await refreshStatus()
             }
         }

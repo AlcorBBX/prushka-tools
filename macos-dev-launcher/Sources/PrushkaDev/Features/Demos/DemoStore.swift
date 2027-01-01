@@ -20,12 +20,14 @@ public final class DemoStore {
     /// Label of the running operation, or nil when idle.
     private(set) var busy: String?
     private(set) var log = ""
+    /// Bumped with every `log` change, so the console can refresh without comparing strings.
+    private(set) var logRevision = 0
     private(set) var logTitle = ""
     var error: String?
     var notice: String?
     /// Cover chosen for a demo that is not created yet.
     private(set) var pendingCover: URL?
-    /// Bumped when the cover files change, to reload the image.
+    /// Bumped when a cover is picked for a new demo; saved covers are keyed by `DemoPoster.updatedAt`.
     private(set) var coverRevision = 0
     var confirmingDelete = false
     /// Saved lanes of the selected demo, and the editable copy.
@@ -35,6 +37,11 @@ public final class DemoStore {
     var removedTracks: Set<String> = []
     /// Demo the loaded lanes belong to.
     var tracksDemoID: String?
+
+    /// Where the user wants to go while the form has unsaved edits; the view asks what to do with them.
+    var pendingTarget: DemoTarget?
+    /// Edits a running Save already took, so switching meanwhile needs no question.
+    @ObservationIgnored private var saving: DemoFormEdits?
 
     @ObservationIgnored private var process: ManagedProcess?
 
@@ -71,10 +78,47 @@ public final class DemoStore {
         notice = nil
         pendingCover = nil
         confirmingDelete = false
+        pendingTarget = nil
         clearTracks()
     }
 
     // MARK: - Selection
+
+    private var edits: DemoFormEdits {
+        DemoFormEdits(draft: draft, lanes: trackDraft, removed: removedTracks)
+    }
+
+    /// Opens `target` for the user. Returns false when unsaved edits need an answer first.
+    func request(_ target: DemoTarget) -> Bool {
+        let current: DemoTarget? = isNew ? .new : selectedID.map(DemoTarget.demo)
+        // Choosing the open demo again must not reset its form.
+        if target == current { return true }
+        if hasUnsavedEdits && saving != edits {
+            pendingTarget = target
+            return false
+        }
+        open(target)
+        return true
+    }
+
+    func open(_ target: DemoTarget) {
+        pendingTarget = nil
+        switch target {
+        case .new: startNew()
+        case .demo(let id): select(id)
+        }
+    }
+
+    /// Saves, then opens `target`. Stays on the current demo, with its edits, when saving fails.
+    func saveThenOpen(_ target: DemoTarget, env: DemoEnv) async -> Bool {
+        let origin = selectedID
+        guard await save(env: env), selectedID == origin, !isNew else { return false }
+        let name = selected?.title ?? origin ?? ""
+        open(target)
+        // Named, because the form already shows another demo.
+        notice = String(localized: "Saved \(name).")
+        return true
+    }
 
     func select(_ id: String?) {
         isNew = false
@@ -121,10 +165,11 @@ public final class DemoStore {
 
     // MARK: - Loading
 
-    func reload(env: DemoEnv) async {
+    /// Refreshes the list and the clean parts of the form. `lanes: false` when the caller sets the lanes itself.
+    func reload(env: DemoEnv, lanes: Bool = true) async {
         guard let output = await admin(["list"], env: env, quiet: true) else { return }
         guard let list = decode(DemoListResponse.self, output) else { return }
-        demos = list.demos
+        if demos != list.demos { demos = list.demos }
         loaded = true
         if let selectedID, let record = selected, !isNew {
             let fresh = DemoDraft(record: record)
@@ -133,10 +178,11 @@ public final class DemoStore {
             baseline = fresh
             self.selectedID = selectedID
         } else if !isNew, selectedID == nil {
+            // The editor appears for the new selection and loads its lanes itself.
             select(demos.first?.id)
+            return
         }
-        coverRevision &+= 1
-        if !isNew, selectedID != nil { await loadTracks(env: env) }
+        if lanes, !isNew, selectedID != nil { await loadTracks(env: env) }
     }
 
     // MARK: - Save / create / delete
@@ -156,15 +202,29 @@ public final class DemoStore {
             return await create(env: env)
         }
         guard let id = selectedID else { return false }
+        saving = edits
+        defer { saving = nil }
+        // Read both edits up front: the user may select another demo while the first command runs.
+        let lanes = trackPatchJSON
+        if lanes == nil, tracksDirty { revertTracks() }
         if draft != baseline {
-            guard let json = Self.json(draft.patch()), await savePatch(id: id, json: json, env: env) else { return false }
+            guard let json = Self.json(draft.patch()),
+                  await savePatch(id: id, json: json, env: env, refresh: lanes == nil)
+            else { return false }
         }
-        return await saveTracks(env: env)
+        guard let lanes else { return true }
+        if await saveTracks(id: id, json: lanes, env: env) { return true }
+        // The card may be saved already, so show what is on disk; lane edits stay in the form.
+        await reload(env: env)
+        return false
     }
 
-    func savePatch(id: String, json: String, env: DemoEnv) async -> Bool {
+    /// `refresh: false` when another save follows and reloads the list itself.
+    func savePatch(id: String, json: String, env: DemoEnv, refresh: Bool = true) async -> Bool {
         guard await admin(["save", "--demo", id, "--json", json], env: env, label: "Saving") != nil else { return false }
+        guard refresh else { return true }
         await reload(env: env)
+        guard selectedID == id else { return true }
         notice = "Saved. Title, artist, album and key are in the site files now; tempo and track choices apply on the next fill."
         return true
     }
@@ -196,9 +256,8 @@ public final class DemoStore {
         guard let id = selectedID else { return false }
         confirmingDelete = false
         guard await admin(["delete", "--demo", id, "--confirm"], env: env, label: "Deleting") != nil else { return false }
-        selectedID = nil
+        if selectedID == id { selectedID = nil }
         await reload(env: env)
-        select(demos.first?.id)
         notice = "Deleted \(id) from the catalog, assets, imports and covers."
         return true
     }
@@ -348,6 +407,7 @@ public final class DemoStore {
         busy = title
         logTitle = title
         log = ""
+        logRevision &+= 1
         error = nil
         notice = nil
         let output = await ProcessRunner.run(
@@ -355,7 +415,7 @@ public final class DemoStore {
             cwd: env.webDir,
             extraPath: env.extraPath,
             onChunk: { [weak self] chunk in
-                Task { @MainActor in self?.log.append(chunk) }
+                Task { @MainActor in self?.appendLog(chunk) }
             },
             onStart: { [weak self] process in
                 Task { @MainActor in self?.process = process }
@@ -363,7 +423,7 @@ public final class DemoStore {
         )
         process = nil
         busy = nil
-        if log.isEmpty { log = output.combined }
+        if log.isEmpty { appendLog(output.combined) }
         if output.cancelled {
             error = "Cancelled."
             return false
@@ -373,6 +433,13 @@ public final class DemoStore {
             return false
         }
         return true
+    }
+
+    private func appendLog(_ chunk: String) {
+        log += chunk
+        // UTF-8 length is O(1); counting characters on every chunk is not.
+        if log.utf8.count > 200_000 { log = String(log.suffix(120_000)) }
+        logRevision &+= 1
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ text: String) -> T? {
@@ -400,10 +467,28 @@ public final class DemoStore {
     }
 }
 
+/// What the Demos form can show.
+enum DemoTarget: Equatable, Sendable {
+    case new
+    case demo(String)
+}
+
+/// Snapshot of everything the user can edit in the form.
+struct DemoFormEdits: Equatable, Sendable {
+    var draft: DemoDraft
+    var lanes: [DemoTrack]
+    var removed: Set<String>
+}
+
 /// Where demo commands run for the active workspace.
 struct DemoEnv: Sendable {
     var webDir: URL
     var extraPath: String
+
+    init(webDir: URL, extraPath: String) {
+        self.webDir = webDir
+        self.extraPath = extraPath
+    }
 
     @MainActor
     init?(model: LauncherModel) {

@@ -15,9 +15,14 @@ struct DemoCoverWell: View {
         return store.selected?.poster?.file
     }
 
+    private var coverVersion: Double {
+        if store.isNew { return Double(store.coverRevision) }
+        return store.selected?.poster?.updatedAt ?? 0
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
-            DemoCoverImage(path: coverPath, revision: store.coverRevision, size: 112)
+            DemoCoverImage(path: coverPath, version: coverVersion, size: 112)
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .strokeBorder(

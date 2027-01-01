@@ -9,6 +9,23 @@ struct ConsolePane: NSViewRepresentable {
     var isLive: Bool = false
     var emptyPlaceholder: String = "Run to see output."
 
+    init(source: any ConsoleTextSource, revision: Int, isLive: Bool = false, emptyPlaceholder: String = "Run to see output.") {
+        self.source = source
+        self.revision = revision
+        self.isLive = isLive
+        self.emptyPlaceholder = emptyPlaceholder
+    }
+
+    /// Plain string content. Without a `revision` the text's hash decides when to refresh.
+    init(text: String, revision: Int? = nil, isLive: Bool = false, emptyPlaceholder: String = "Run to see output.") {
+        self.init(
+            source: ConsoleString(text),
+            revision: revision ?? text.hashValue,
+            isLive: isLive,
+            emptyPlaceholder: emptyPlaceholder
+        )
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
@@ -55,6 +72,8 @@ struct ConsolePane: NSViewRepresentable {
         guard coordinator.appliedRevision != revision else { return }
         coordinator.appliedRevision = revision
 
+        // Measured before the text grows, otherwise one long chunk stops the log from following.
+        let follows = isLive || coordinator.isNearBottom(in: scroll)
         let raw = source.consoleText
         let text = raw.isEmpty ? emptyPlaceholder : raw
         let isPlaceholder = raw.isEmpty
@@ -84,7 +103,7 @@ struct ConsolePane: NSViewRepresentable {
         }
 
         coordinator.appliedLength = text.utf16.count
-        if isLive || coordinator.isNearBottom(in: scroll) {
+        if follows {
             textView.scrollToEndOfDocument(nil)
         }
     }

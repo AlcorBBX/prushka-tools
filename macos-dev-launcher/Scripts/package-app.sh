@@ -7,9 +7,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-CONFIG="debug"
-if [[ "${1:-}" == "--release" ]]; then
-  CONFIG="release"
+# Release by default: unoptimized SwiftUI code is noticeably slower in large forms.
+CONFIG="release"
+if [[ "${1:-}" == "--debug" ]]; then
+  CONFIG="debug"
 fi
 
 # The default (swiftbuild) system compiles SwiftTerm's Metal shaders and fails

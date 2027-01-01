@@ -1,52 +1,15 @@
 import SwiftUI
 
-/// Save / revert / delete plus the tab import steps (download, fill, notes) for the selected demo.
-struct DemoActionsBar: View {
+/// Tab import steps (download, fill, notes) for the selected demo.
+struct DemoImportCard: View {
     @Environment(DemoStore.self) private var store
     let env: DemoEnv
-    @Binding var forceDownload: Bool
-    @Binding var downloadOnFill: Bool
+    @State private var forceDownload = false
+    @State private var downloadOnFill = false
 
     private var idle: Bool { store.busy == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !store.isNew {
-                importCard
-                    .agentTarget("demo-import")
-            }
-            HStack(spacing: 10) {
-                primaryButton(store.isNew ? "Create & import" : "Save", enabled: idle && store.isDirty) {
-                    Task { await store.save(env: env) }
-                }
-                .keyboardShortcut("s", modifiers: .command)
-                if store.isDirty && !store.isNew {
-                    Button("Revert") { store.revert() }
-                        .disabled(!idle)
-                }
-                if let busy = store.busy {
-                    ProgressView().controlSize(.small)
-                    Text(busy).font(.callout).foregroundStyle(.secondary)
-                    if store.logTitle == busy {
-                        Button("Stop") { store.cancel() }
-                            .foregroundStyle(.red)
-                    }
-                }
-                Spacer(minLength: 0)
-                if !store.isNew {
-                    deleteControl
-                }
-            }
-            if store.isNew {
-                Text("Create writes the config, an empty project (web + package copy), the catalog entry and the import, then downloads the tab and fills lyrics and arrangement from it.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var importCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Import from tab")
             GroupedCard {
@@ -107,6 +70,42 @@ struct DemoActionsBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+/// Save / revert / delete. Pinned under the form, so it is reachable from any scroll position.
+struct DemoSaveBar: View {
+    @Environment(DemoStore.self) private var store
+    let env: DemoEnv
+
+    private var idle: Bool { store.busy == nil }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            primaryButton(store.isNew ? "Create & import" : "Save", enabled: idle && store.isDirty) {
+                Task { await store.save(env: env) }
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            if store.isDirty && !store.isNew {
+                Button("Revert") { store.revert() }
+                    .disabled(!idle)
+            }
+            if let busy = store.busy {
+                ProgressView().controlSize(.small)
+                Text(busy)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if store.logTitle == busy {
+                    Button("Stop") { store.cancel() }
+                        .foregroundStyle(.red)
+                }
+            }
+            Spacer(minLength: 0)
+            if !store.isNew {
+                deleteControl
+            }
+        }
     }
 
     @ViewBuilder

@@ -5,55 +5,64 @@ public struct RootView: View {
     @Environment(AgentCoordinator.self) private var agent
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var width: CGFloat = 1040
+    @State private var layout = ShellLayout(width: 1040)
 
     public init() {}
 
     public var body: some View {
-        let layout = ShellLayout(width: width)
         VStack(alignment: .leading, spacing: 22) {
             if agent.controlling {
                 AgentControlBanner()
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
             PageHeader(title: model.section.title, subtitle: model.section.subtitle)
-            switch layout {
-            case .split:
-                HStack(alignment: .top, spacing: 28) {
-                    SidebarColumn(showsLabels: true)
-                    detail
-                }
-            case .rail:
-                HStack(alignment: .top, spacing: 20) {
-                    SidebarColumn(showsLabels: false)
-                    detail
-                }
-            case .stacked:
-                VStack(alignment: .leading, spacing: 12) {
-                    WorkspaceSwitcher(showsLabels: true)
-                        .frame(maxWidth: 320)
-                    SectionChips()
-                    detail
-                }
+            // One container for every layout: separate branches would rebuild the section, and lose
+            // its open editor and scroll position, whenever the window crosses a breakpoint.
+            arrangement {
+                navigation
+                detail
             }
         }
         .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
+        // `minWidth: 0` keeps this frame at the window width. Without it the frame grows to the widest
+        // content, the measured width never shrinks, and narrow layouts are never chosen.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: ShellLayout.self) { proxy in
+            ShellLayout(width: proxy.size.width)
         } action: { newValue in
             // Layout flips (split / rail / stacked) move whole subtrees between
             // containers; animating that crashes SwiftUI's stack layout, so
             // apply width changes without a transaction animation.
             var transaction = Transaction()
             transaction.disablesAnimations = true
-            withTransaction(transaction) { width = newValue }
+            withTransaction(transaction) { layout = newValue }
         }
         .background(LauncherTheme.canvas(scheme).ignoresSafeArea())
         .background(WindowChromeBinder(scheme: scheme))
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: model.section)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: agent.controlling)
         .navigationTitle(model.workspaceName)
+    }
+
+    private var arrangement: AnyLayout {
+        switch layout {
+        case .split: AnyLayout(HStackLayout(alignment: .top, spacing: 28))
+        case .rail: AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+        case .stacked: AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        }
+    }
+
+    @ViewBuilder
+    private var navigation: some View {
+        if layout == .stacked {
+            VStack(alignment: .leading, spacing: 12) {
+                WorkspaceSwitcher(showsLabels: true)
+                    .frame(maxWidth: 320)
+                SectionChips()
+            }
+        } else {
+            SidebarColumn(showsLabels: layout == .split)
+        }
     }
 
     private var detail: some View {
@@ -63,18 +72,24 @@ public struct RootView: View {
                 ContentShelf()
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
     }
 
     private var scrollingDetail: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    detailContent
-                        .id("\(model.workspaceRevision)-\(model.section.rawValue)")
-                        .transition(.opacity.combined(with: .offset(y: 8)))
+            Group {
+                if model.section == .demos {
+                    // Demos scrolls its list and editor separately.
+                    identifiedContent
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 22) {
+                            identifiedContent
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 12)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .onChange(of: agent.cursor?.token) { _, token in
@@ -88,6 +103,12 @@ public struct RootView: View {
                 }
             }
         }
+    }
+
+    private var identifiedContent: some View {
+        detailContent
+            .id("\(model.workspaceRevision)-\(model.section.rawValue)")
+            .transition(.opacity.combined(with: .offset(y: 8)))
     }
 
     @ViewBuilder

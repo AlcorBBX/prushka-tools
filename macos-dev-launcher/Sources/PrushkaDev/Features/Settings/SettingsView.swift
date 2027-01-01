@@ -181,14 +181,8 @@ struct SettingsView: View {
                     }
 
                     if !model.rebuildLog.isEmpty {
-                        ScrollView {
-                            Text(model.rebuildLog)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(.primary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                        }
-                        .frame(minHeight: 120, maxHeight: 220)
+                        ConsolePane(text: model.rebuildLog, isLive: model.isRebuilding)
+                            .frame(height: 200)
                         .padding(8)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -211,7 +205,7 @@ struct SettingsView: View {
         }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let path = url.path.hasPrefix(home + "/") ? "~" + url.path.dropFirst(home.count) : url.path
-        return "Rebuild this app from \(path) (debug), then open a new instance and quit this one."
+        return "Rebuild this app from \(path), then open a new instance and quit this one."
     }
 
     private func row(_ title: String, value: String) -> some View {

@@ -55,15 +55,13 @@ struct LogsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel("Tail")
                 GroupedCard {
-                    ScrollView {
-                        Text(bodyText)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(model.logText.isEmpty ? .secondary : .primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(14)
-                    }
-                    .frame(minHeight: 320)
+                    ConsolePane(
+                        text: model.logText,
+                        emptyPlaceholder: "No log yet for \(model.unitTitle(model.selectedLogID))."
+                    )
+                    .id(model.selectedLogID)
+                    .frame(height: 420)
+                    .padding(10)
                 }
                 Text("This file is written when the unit is started from the launcher. A process started in a terminal still shows up under Services, but its own terminal keeps the live log.")
                     .font(.footnote)
@@ -71,12 +69,5 @@ struct LogsView: View {
                     .padding(.horizontal, 4)
             }
         }
-    }
-
-    private var bodyText: String {
-        if model.logText.isEmpty {
-            return "No log yet for \(model.unitTitle(model.selectedLogID))."
-        }
-        return model.logText
     }
 }

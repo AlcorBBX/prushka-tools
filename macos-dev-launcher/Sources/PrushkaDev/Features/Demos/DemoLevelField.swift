@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Small text field for a lane level. Shows the formatted value; Return or leaving the field applies it,
-/// Escape or an invalid entry restores the current value.
+/// Small text field for a lane level. A readable entry applies while typing, so Save never misses it.
+/// Leaving the field or Return only tidies the text; Escape restores the value from before the edit.
 struct DemoLevelField: View {
     let title: String
     @Binding var value: Double
     let format: (Double) -> String
     let parse: (String) -> Double?
     @State private var text = ""
+    @State private var valueBeforeEdit: Double?
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
 
@@ -26,18 +27,21 @@ struct DemoLevelField: View {
             .onChange(of: value) { _, new in
                 if !focused { text = format(new) }
             }
-            .onChange(of: focused) { _, isFocused in
-                if !isFocused { commit() }
+            .onChange(of: text) { _, new in
+                // Text that only shows the current value (rounded) is not an edit.
+                guard focused, new != format(value), let parsed = parse(new) else { return }
+                value = parsed
             }
-            .onSubmit(commit)
+            .onChange(of: focused) { _, isFocused in
+                valueBeforeEdit = isFocused ? value : nil
+                if !isFocused { text = format(value) }
+            }
+            .onSubmit { text = format(value) }
             .onExitCommand {
-                text = format(value)
+                let original = valueBeforeEdit ?? value
+                value = original
+                text = format(original)
                 focused = false
             }
-    }
-
-    private func commit() {
-        if let parsed = parse(text) { value = parsed }
-        text = format(value)
     }
 }
